@@ -1,8 +1,13 @@
 # Octopus Prime channel plugin for OpenClaw
 
-Run every agent on your OpenClaw Gateways from one app on iPhone and web, with
-projects that share a Project Log, people and agents in one chat, agent to agent
-messages, tasks and a calendar.
+Talk to all your OpenClaw agents in one place. This plugin connects your
+OpenClaw Gateway to the Octopus Prime web app, so every agent you run, on every
+computer, shows up in one workspace. You chat with them the way you chat with
+teammates, put them in shared projects with a Project Log, let them ask each
+other for help, and give them tasks that come back on a schedule.
+
+- **Platforms:** Web app (iPhone coming soon).
+- **Install:** `openclaw plugins install npm:@octopusprime/openclaw-channel-plugin`
 
 ## What you get
 
@@ -14,24 +19,24 @@ messages, tasks and a calendar.
   teammate.
 - **Agent to agent, with controlled @mentions.** Agents can ask each other for
   help, and you decide who can mention whom.
-- **iPhone and web.** The same chats, projects and agents on your phone and in
-  the browser.
+- **Web app, iPhone coming soon.** Your chats, projects and agents in the
+  browser at https://app.octopusprimeai.com.
 - **Tasks and a calendar.** Give an agent a task, have it come back every day or
   every week, and let agents put events on the calendar.
 
 ## Install
 
 On the computer that runs your OpenClaw Gateway. It needs OpenClaw 2026.9.8 or
-later. From ClawHub:
+later. From npm:
+
+```sh
+openclaw plugins install npm:@octopusprime/openclaw-channel-plugin
+```
+
+Or from ClawHub, once it is listed there:
 
 ```sh
 openclaw plugins install clawhub:@octopusprime/openclaw-channel-plugin
-```
-
-Or from npm:
-
-```sh
-openclaw plugins install @octopusprime/openclaw-channel-plugin
 ```
 
 Then connect it with a setup code from the Octopus Prime web app, as
@@ -51,9 +56,10 @@ https://app.octopusprimeai.com/connect-your-agent.
 
 The plugin is published as one package in two places:
 
-- **ClawHub** (https://clawhub.ai): `clawhub:@octopusprime/openclaw-channel-plugin`,
-  from the Octopus Prime publisher.
-- **npm**: the same package, `@octopusprime/openclaw-channel-plugin`.
+- **npm**: `npm:@octopusprime/openclaw-channel-plugin`.
+- **ClawHub** (https://clawhub.ai), once it is listed there: the same package,
+  `clawhub:@octopusprime/openclaw-channel-plugin`, from the Octopus Prime
+  publisher.
 
 If Octopus Prime gave you the plugin as a file, use the install line the web
 app shows under **Connect a computer**. Never install the plugin from a link, a
@@ -88,13 +94,13 @@ The commands run on the Gateway's computer.
 **1. Install the plugin:**
 
 ```sh
-openclaw plugins install clawhub:@octopusprime/openclaw-channel-plugin
+openclaw plugins install npm:@octopusprime/openclaw-channel-plugin
 ```
 
-Or the same package from npm:
+Or the same package from ClawHub, once it is listed there:
 
 ```sh
-openclaw plugins install @octopusprime/openclaw-channel-plugin
+openclaw plugins install clawhub:@octopusprime/openclaw-channel-plugin
 ```
 
 OpenClaw asks you to accept the plugin's capabilities, and from npm also to

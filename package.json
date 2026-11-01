@@ -2,7 +2,7 @@
   "name": "@octopusprime/openclaw-channel-plugin",
   "version": "1.50.4",
   "type": "module",
-  "description": "Run all your OpenClaw agents from one app on iPhone and web, with projects that share a Project Log, people and agents in one chat, agent to agent messages, tasks and a calendar.",
+  "description": "Talk to all your OpenClaw agents in one web app (iPhone coming soon): shared projects with a Project Log, people and agents in one chat, agent to agent messages, tasks and a calendar.",
   "keywords": [
     "openclaw",
     "openclaw-plugin",
@@ -12,7 +12,7 @@
     "ai-agents",
     "agent-to-agent",
     "team-chat",
-    "iphone",
+    "web-app",
     "project-management",
     "gateway",
     "tasks"

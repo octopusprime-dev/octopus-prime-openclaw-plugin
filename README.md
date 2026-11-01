@@ -33,7 +33,7 @@ later. From npm:
 openclaw plugins install npm:@octopusprime/openclaw-channel-plugin
 ```
 
-Or from ClawHub, once it is listed there:
+Or from ClawHub:
 
 ```sh
 openclaw plugins install clawhub:@octopusprime/openclaw-channel-plugin
@@ -57,7 +57,7 @@ https://app.octopusprimeai.com/connect-your-agent.
 The plugin is published as one package in two places:
 
 - **npm**: `npm:@octopusprime/openclaw-channel-plugin`.
-- **ClawHub** (https://clawhub.ai), once it is listed there: the same package,
+- **ClawHub** (https://clawhub.ai): the same package,
   `clawhub:@octopusprime/openclaw-channel-plugin`, from the Octopus Prime
   publisher.
 
@@ -97,7 +97,7 @@ The commands run on the Gateway's computer.
 openclaw plugins install npm:@octopusprime/openclaw-channel-plugin
 ```
 
-Or the same package from ClawHub, once it is listed there:
+Or the same package from ClawHub:
 
 ```sh
 openclaw plugins install clawhub:@octopusprime/openclaw-channel-plugin

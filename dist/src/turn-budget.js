@@ -2,9 +2,10 @@ export const CHARS_PER_TOKEN = 4;
 export const TURN_BUDGETS = {
     tools: 4_500,
     standingLines: 200,
-    training: 400,
-    organizationDecisions: 1_500,
-    projectDecisions: 800,
+    training: 710,
+    organizationDecisions: 2_200,
+    projectDecisions: 1_100,
+    projectBrief: 600,
 };
 export function estimateTokens(text) {
     return Math.ceil(text.length / CHARS_PER_TOKEN);

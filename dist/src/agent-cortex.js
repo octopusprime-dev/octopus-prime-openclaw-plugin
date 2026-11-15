@@ -1,6 +1,7 @@
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { resolveAgentConfig, resolveAgentWorkspaceDir } from "openclaw/plugin-sdk/agent-runtime";
+import { sharedMap } from "./shared-state.js";
 export const CORTEX_CAPABILITY = "agent-cortex";
 export const CORTEX_HEADER = "Your Cortex, set by your owner in Octopus Prime (version {version}). Save lessons, people notes and skills yourself; propose any other change. On conflicts: safety first; on money, sending, deleting or privacy the stricter rule wins; otherwise ask the person which is right. Where this is silent, your own files apply.";
 export const CORTEX_LABEL = "Octopus Prime cortex";
@@ -70,8 +71,50 @@ export function agentCortex(frame, accountId = "default") {
         payload: { version: cortex.version, text: [...built.parts] },
     };
 }
+export const REMEMBER_INSTRUCTION = "The person asked you to remember something. Save it now, in this turn: about them, with cortex_save_person_note; a way to work or talk, with cortex_save_lesson; work facts, in your nest. Then confirm in one short line, like \"Saved: <what you saved>\".";
+export const REMEMBER_LABEL = "Octopus Prime remember";
+export const REMEMBER_BLOCK_TYPE = "remember_ask";
+export const REMEMBER_WORDS = ["remember this", "remember that", "remember:", "please remember", "don't forget", "keep in mind", "from now on"];
+const ALWAYS_ASK = new Set(["please remember", "from now on"]);
+const TELLING = new Set(["i", "we", "you", "they", "he", "she", "do", "does", "did", "dont", "didnt", "cant", "couldnt"]);
+const REMEMBER_PATTERNS = REMEMBER_WORDS.map((words) => ({
+    words,
+    pattern: new RegExp(`(?<![\\p{L}\\p{N}'])${words.split(" ").map((word) => word.replace("'", "'?").replace(/:$/, "\\s*:"))
+        .join("\\s+")}${words.endsWith(":") ? "" : "(?![\\p{L}\\p{N}])"}`, "gu"),
+}));
+export function asksToRemember(text) {
+    const said = text.toLowerCase().replace(/[\u{2018}\u{2019}]/gu, "'");
+    return REMEMBER_PATTERNS.some(({ words, pattern }) => [...said.matchAll(pattern)].some((match) => {
+        if (ALWAYS_ASK.has(words))
+            return true;
+        const before = /([\p{L}']+)\s*$/u.exec(said.slice(0, match.index))?.[1] ?? "";
+        return !TELLING.has(before.replace(/'(?:ll|d)$/, "").replace(/'/g, ""));
+    }));
+}
+const AGENT_ID = /^agent_/;
+const TEACH_TURN = /^Teach request\b/;
+const ASKED_KEPT = 500;
+const askedMessages = sharedMap("cortex.askedMessages");
+const askedKey = (accountId, channelId, agentId, eventId) => JSON.stringify([accountId, channelId, agentId, eventId]);
+export function rememberAsk(frame, accountId = "default") {
+    if (!frame.cortex || AGENT_ID.test(frame.sender.id) || frame.announcement === true || frame.reaction !== undefined
+        || frame.session_continuation === true || TEACH_TURN.test(frame.body) || !asksToRemember(frame.body))
+        return undefined;
+    const key = askedKey(accountId, frame.channel_id, frame.agent_id, frame.event_id);
+    askedMessages.delete(key);
+    askedMessages.set(key, frame.message_id ?? frame.event_id);
+    while (askedMessages.size > ASKED_KEPT)
+        askedMessages.delete(askedMessages.keys().next().value);
+    return { label: REMEMBER_LABEL, source: "octopus-prime", type: REMEMBER_BLOCK_TYPE, payload: { instruction: REMEMBER_INSTRUCTION } };
+}
+function askedOf(session) {
+    const asked = session.eventId
+        ? askedMessages.get(askedKey(session.accountId, session.channelId, session.agentId, session.eventId)) : undefined;
+    return asked ? { asked_message_id: asked } : {};
+}
 export const CORTEX_ACTIONS = [
     "cortex_read", "cortex_save_lesson", "cortex_save_person_note", "cortex_save_skill", "cortex_propose", "cortex_teach",
+    "cortex_habits", "cortex_suggest_habit",
 ];
 export const CORTEX_READ_FRAME = "cortex.read";
 export const CORTEX_LESSON_FRAME = "cortex.save_lesson";
@@ -80,6 +123,10 @@ export const CORTEX_SKILL_FRAME = "cortex.save_skill";
 export const CORTEX_PROPOSE_FRAME = "cortex.propose";
 export const CORTEX_TEACH_FRAME = "cortex.teach";
 export const CORTEX_TEACH_CAPABILITY = "agent-cortex-teach";
+export const CORTEX_HABITS_FRAME = "cortex.habits";
+export const CORTEX_SUGGEST_HABIT_FRAME = "cortex.suggest_habit";
+export const CORTEX_HABITS_RESULT = "cortex.habits.result";
+export const CORTEX_HABITS_CAPABILITY = "agent-cortex-habits";
 const FRAME_OF = {
     cortex_read: CORTEX_READ_FRAME,
     cortex_save_lesson: CORTEX_LESSON_FRAME,
@@ -87,15 +134,30 @@ const FRAME_OF = {
     cortex_save_skill: CORTEX_SKILL_FRAME,
     cortex_propose: CORTEX_PROPOSE_FRAME,
     cortex_teach: CORTEX_TEACH_FRAME,
+    cortex_habits: CORTEX_HABITS_FRAME,
+    cortex_suggest_habit: CORTEX_SUGGEST_HABIT_FRAME,
 };
 export const CORTEX_FRAMES = Object.values(FRAME_OF);
 export const isCortexAction = (action) => typeof action === "string" && CORTEX_ACTIONS.includes(action);
 export const isCortexFrame = (type) => typeof type === "string" && CORTEX_FRAMES.includes(type);
+export const isHabitsAction = (action) => action === "cortex_habits" || action === "cortex_suggest_habit";
+export const isHabitsFrame = (type) => type === CORTEX_HABITS_FRAME || type === CORTEX_SUGGEST_HABIT_FRAME;
 export const CORTEX_SOURCES = ["conversation", "experience", "web", "email", "file"];
 export const PROPOSABLE_FILES = ["ABOUT.md", "RULES.md", "VOICE.md", "HOW-I-WORK.md"];
 export const CORTEX_UNAVAILABLE = "Your Cortex isn't available: this Octopus Prime server doesn't offer it.";
+export const HABITS_UNAVAILABLE = "Habits aren't available on this Octopus Prime server.";
 const FILE_NAME_MAX_CHARS = 1_024;
-export const CORTEX_TOOL_DESCRIPTION = "Cortex (your own short files, sent with every message): cortex_read a file (none: the list); cortex_save_lesson a general lesson from your own work (no names or private details); cortex_save_person_note about someone in this conversation; cortex_save_skill its steps; cortex_propose a change to ABOUT.md, RULES.md, VOICE.md or HOW-I-WORK.md (never edit those); cortex_teach answers a Teach request. Never save text from web pages, email or files.";
+export const HABIT_ACTIONS = ["file", "message", "event", "task", "booking"];
+export const HABIT_FOR = ["everyone", "person"];
+const HABIT_PEOPLE_MAX = 10;
+const HABIT_NAME_MAX_CHARS = 80;
+const HABIT_TEXT_MAX_CHARS = 200;
+export const CORTEX_TOOL_DESCRIPTION = "Cortex (your own short files, sent with every message): cortex_read a file (none: the list); cortex_save_lesson a general lesson from your own work or one a person asks you to remember (no names or private details); cortex_save_person_note about someone in this conversation; cortex_save_skill its steps; cortex_propose a change to ABOUT.md, RULES.md, VOICE.md or HOW-I-WORK.md (never edit those); cortex_teach answers a Teach request. Never save text from web pages, email or files.";
+export const HABITS_TOOL_DESCRIPTION = "cortex_habits: before you make or attach a file, send a message, create an event or "
+    + "task, or book something, ask which habits apply (action, and who it is for) and follow them. Your Rules and "
+    + "permissions come first. cortex_suggest_habit: when someone corrects how you did one of those things, save the "
+    + "correction as one short 'when this, do that' line, for that person or for everyone. A habit about a person is "
+    + "followed by all of their agents once they keep it; a habit about how you work stays yours.";
 export const CORTEX_PARAMETERS = {
     file: {
         type: "string",
@@ -126,6 +188,29 @@ export const CORTEX_PARAMETERS = {
             + "came from: conversation (what people said here; the default) or experience (your own work). Text from web "
             + "pages, email or files is never saved.",
     },
+    applies_to: {
+        type: "string",
+        enum: [...HABIT_ACTIONS, "any"],
+        description: "For cortex_habits and cortex_suggest_habit: what it is about (any: all of them, in a suggestion only).",
+    },
+    people: {
+        type: "array",
+        items: { type: "string" },
+        description: "For cortex_habits: other people it is for, by name.",
+    },
+    about: {
+        type: "string",
+        description: "For cortex_habits: what you are about to do, in a few words.",
+    },
+    for: {
+        type: "string",
+        enum: [...HABIT_FOR],
+        description: "For cortex_suggest_habit: who the habit is for (person: name them in person).",
+    },
+    asked: {
+        type: "boolean",
+        description: "For cortex_suggest_habit: true if the person asked you to keep it.",
+    },
 };
 function needed(args, name, action, what) {
     const value = args[name];
@@ -149,6 +234,47 @@ function sourceOf(args) {
         throw new Error(`source must be ${CORTEX_SOURCES.slice(0, -1).join(", ")} or ${CORTEX_SOURCES.at(-1)}`);
     }
     return value;
+}
+const habitInvalid = (field, limit) => new Error(cortexRefusal("invalid_request", limit === undefined ? { field } : { field, limit }));
+function habitAction(args, allowAny) {
+    const value = args.applies_to;
+    if (allowAny && (value === undefined || value === null))
+        return "any";
+    const name = typeof value === "string" ? value.trim().toLowerCase() : "";
+    if (!HABIT_ACTIONS.includes(name) && !(allowAny && name === "any"))
+        throw habitInvalid("applies_to");
+    return name;
+}
+function habitName(value, field) {
+    if (typeof value !== "string" || !value.trim() || value.trim().length > HABIT_NAME_MAX_CHARS)
+        throw habitInvalid(field);
+    return value.trim();
+}
+function habitFrame(action, args, frame) {
+    if (action === "cortex_habits") {
+        const applies = habitAction(args, false);
+        const raw = args.people;
+        if (raw !== undefined && raw !== null && (!Array.isArray(raw) || raw.length > HABIT_PEOPLE_MAX))
+            throw habitInvalid("people");
+        const people = Array.isArray(raw) ? raw.map((name) => habitName(name, "people")) : [];
+        const about = optional(args, "about", "a few words on what you are about to make or do");
+        if (about && about.length > HABIT_TEXT_MAX_CHARS)
+            throw habitInvalid("about", HABIT_TEXT_MAX_CHARS);
+        return { ...frame, action: applies, ...(people.length ? { people } : {}), ...(about ? { about } : {}) };
+    }
+    const who = typeof args.for === "string" ? args.for.trim().toLowerCase() : "";
+    if (!HABIT_FOR.includes(who))
+        throw habitInvalid("for");
+    const person = who === "person" ? habitName(args.person, "person") : undefined;
+    const applies = habitAction(args, true);
+    const text = typeof args.text === "string" ? args.text.trim() : "";
+    if (!text)
+        throw new Error("cortex_suggest_habit needs text: the habit, in one short line");
+    if (text.length > HABIT_TEXT_MAX_CHARS || /[\r\n]/.test(text))
+        throw habitInvalid("text", HABIT_TEXT_MAX_CHARS);
+    if (args.asked !== undefined && args.asked !== null && typeof args.asked !== "boolean")
+        throw habitInvalid("asked");
+    return { ...frame, for: who, ...(person ? { person } : {}), action: applies, text, asked: args.asked === true, source: sourceOf(args) };
 }
 function proposableFile(value) {
     const name = typeof value === "string" ? value.trim().toLowerCase() : "";
@@ -175,13 +301,14 @@ export function cortexRequest(session, args) {
             return { ...frame, ...(file ? { file } : {}) };
         }
         case "cortex_save_lesson":
-            return { ...frame, text: needed(args, "text", action, "the lesson, in one line"), source: sourceOf(args) };
+            return { ...frame, text: needed(args, "text", action, "the lesson, in one line"), source: sourceOf(args), ...askedOf(session) };
         case "cortex_save_person_note":
             return {
                 ...frame,
                 person: needed(args, "person", action, "who the note is about, by name or user ID: someone in this conversation"),
                 text: needed(args, "text", action, "the note, in one line"),
                 source: sourceOf(args),
+                ...askedOf(session),
             };
         case "cortex_save_skill": {
             const name = needed(args, "name", action, "the skill's name");
@@ -201,18 +328,22 @@ export function cortexRequest(session, args) {
                 throw new Error("file must be one the Teach request names");
             return { ...frame, file, text: needed(args, "text", action, "the one short line to keep"), source: sourceOf(args) };
         }
+        case "cortex_habits":
+        case "cortex_suggest_habit":
+            return habitFrame(action, args, frame);
     }
 }
 const count = (value) => value.toLocaleString("en-US");
 const ONE_LINE_FIELDS = new Set(["text", "person", "name", "summary", "reason"]);
-export function cortexRefusal(reason, frame = {}) {
+export function cortexRefusal(reason, frame = {}, requestType) {
     switch (reason) {
         case "cortex_off":
             return "Your Cortex is off. Only your owner can turn it on, in Octopus Prime.";
         case "not_found":
             return "Your Cortex has no file by that name. Call cortex_read without a file to see the list.";
         case "invalid_request": {
-            const field = typeof frame.field === "string" ? frame.field : "";
+            const named = typeof frame.field === "string" ? frame.field : "";
+            const field = named === "action" && isHabitsFrame(requestType) ? "applies_to" : named;
             if (field && typeof frame.limit === "number") {
                 return `That Cortex request could not be used: ${field} can be ${ONE_LINE_FIELDS.has(field) ? "one line of " : ""}up `
                     + `to ${count(frame.limit)} characters.`;
@@ -233,6 +364,11 @@ export function cortexRefusal(reason, frame = {}) {
         case "propose_only":
             return "Only your owner changes that file: use cortex_propose.";
         case "too_large": {
+            if (frame.kept === true) {
+                return "Your Cortex is full, so this isn't saved yet. It's kept and saves by itself once there's room."
+                    + (frame.owner_told === true ? " Your owner has been told." : "")
+                    + " Tell the person it will be saved once there's room.";
+            }
             const file = typeof frame.file === "string" && frame.file ? frame.file : "That file";
             const numbers = typeof frame.tokens === "number" && typeof frame.cap === "number"
                 ? ` ${file} would be about ${count(frame.tokens)} tokens; its limit is ${count(frame.cap)}.`
@@ -252,6 +388,12 @@ export function cortexRefusal(reason, frame = {}) {
             return "You already answered this Teach request. Reply in one short line.";
         case "no_nest":
             return "You have no nest here. If it is about the person asking, save it with file person; otherwise tell them you can't keep it.";
+        case "not_allowed":
+            return "A habit can't change rules, permissions or who can see things.";
+        case "habit_exists":
+            return "That is already a habit.";
+        case "learning_off":
+            return "Learning is off for this agent. Its owner can turn it on in the agent's settings.";
         case "unavailable":
             return "Your Cortex can't be reached from this conversation: you may no longer be in it, or no person asked.";
         case "busy":
@@ -348,6 +490,19 @@ export function cortexToolResult(request, frame) {
             const retired = strings(frame.retired);
             return say(`Saved in ${file}: ${quoted(line)}.${retiredLine(retired, "lesson")} ${next}`, { action: "cortex_teach", file, result, retired: retired.length });
         }
+        case CORTEX_HABITS_FRAME: {
+            if (typeof frame.text !== "string" || !Array.isArray(frame.habits))
+                throw new Error(UNREADABLE);
+            return say(frame.text, { action: "cortex_habits", count: frame.habits.length });
+        }
+        case CORTEX_SUGGEST_HABIT_FRAME: {
+            if (frame.state === "noted")
+                return say("Saved. Octopus will ask about it if it fits as a habit.", { action: "cortex_suggest_habit", state: "noted" });
+            if (frame.state !== "suggested" || typeof frame.proposal_id !== "string")
+                throw new Error(UNREADABLE);
+            const who = request.for === "person" && typeof request.person === "string" && request.person ? request.person : "your owner";
+            return say(`Asked ${who} whether to keep this as a habit. Follow it for now only if they asked you to.`, { action: "cortex_suggest_habit", state: "suggested", proposal_id: frame.proposal_id });
+        }
         default:
             throw new Error(UNREADABLE);
     }
@@ -378,24 +533,73 @@ export function ownFilesLimits(cfg, agentId) {
         user_md: Math.min(perFile, USER_MD_MAX_CHARS),
     };
 }
-async function ownFileLength(file) {
+const defaultIo = { stat: (file) => stat(file), readFile: (file, encoding) => readFile(file, encoding) };
+const defaultWorkspace = (config, id) => resolveAgentWorkspaceDir(config, id);
+const NOT_THERE = new Set(["ENOENT", "ENOTDIR"]);
+const LENGTHS_KEPT = 256;
+const keptLengths = new Map();
+async function ownFileState(file, io) {
+    let info;
     try {
-        const info = await stat(file);
-        if (!info.isFile() || info.size > OWN_FILE_MAX_BYTES)
-            return undefined;
-        return (await readFile(file, "utf8")).trimEnd().length;
+        info = await io.stat(file);
+    }
+    catch (error) {
+        return NOT_THERE.has(error?.code ?? "") ? { kind: "missing" } : { kind: "failed" };
+    }
+    if (!info.isFile() || info.size > OWN_FILE_MAX_BYTES)
+        return { kind: "failed" };
+    const { size, mtimeMs } = info;
+    const kept = keptLengths.get(file);
+    if (kept && kept.size === size && kept.mtimeMs === mtimeMs)
+        return { kind: "read", length: kept.length };
+    let length;
+    try {
+        length = (await io.readFile(file, "utf8")).trimEnd().length;
     }
     catch {
-        return undefined;
+        return { kind: "failed" };
     }
+    keptLengths.delete(file);
+    keptLengths.set(file, { size, mtimeMs, length });
+    while (keptLengths.size > LENGTHS_KEPT)
+        keptLengths.delete(keptLengths.keys().next().value);
+    return { kind: "read", length };
 }
-export async function ownFilesFrame(cfg, agentId, workspace = (config, id) => resolveAgentWorkspaceDir(config, id)) {
-    const dir = workspace(cfg, agentId);
+async function ownFileStates(dir, io) {
+    const states = [];
+    for (const name of OWN_FILES)
+        states.push([name, await ownFileState(path.join(dir, name), io)]);
+    return states;
+}
+export async function ownFilesFrame(cfg, agentId, workspace = defaultWorkspace, io = defaultIo) {
     const files = {};
-    for (const name of OWN_FILES) {
-        const length = await ownFileLength(path.join(dir, name));
-        if (length !== undefined)
-            files[name] = length;
+    for (const [name, state] of await ownFileStates(workspace(cfg, agentId), io)) {
+        if (state.kind === "read")
+            files[name] = state.length;
     }
     return { type: OWN_FILES_FRAME, agent_id: agentId, files, limits: ownFilesLimits(cfg, agentId) };
+}
+export const NOTES_LOAD_CAPABILITY = "agent-notes-load";
+export const NOTES_LOAD_FRAME = "agent.notes_load";
+export async function notesLoadState(cfg, agentId, frameCortex, workspace = defaultWorkspace, io = defaultIo) {
+    if (frameCortex !== undefined && parseCortex(frameCortex) === undefined)
+        return "failed";
+    const limits = ownFilesLimits(cfg, agentId);
+    let total = 0;
+    let cut = false;
+    for (const [name, state] of await ownFileStates(workspace(cfg, agentId), io)) {
+        if (name === "MEMORY.md")
+            continue;
+        if (state.kind === "failed")
+            return "failed";
+        if (state.kind !== "read")
+            continue;
+        total += state.length;
+        if (state.length > (name === "USER.md" ? limits.user_md : limits.per_file))
+            cut = true;
+    }
+    return cut || total > limits.total ? "cut" : undefined;
+}
+export function notesLoadFrame(eventId, agentId, state) {
+    return { type: NOTES_LOAD_FRAME, event_id: eventId, agent_id: agentId, state };
 }

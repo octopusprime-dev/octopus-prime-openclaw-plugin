@@ -12,7 +12,7 @@ function preparedSetup(input) {
     return value;
 }
 const RESERVED_ACCOUNT_IDS = new Set(["channel", "group", "direct", "dm", "thread"]);
-function accountIdIssue(accountId) {
+export function accountIdIssue(accountId) {
     if (RESERVED_ACCOUNT_IDS.has(accountId)) {
         return `Octopus Prime cannot use "${accountId}" as an account name: choose another name`;
     }

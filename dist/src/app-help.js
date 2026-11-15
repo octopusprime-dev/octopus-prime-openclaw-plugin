@@ -6,7 +6,7 @@ export const HELP_TOOL_DESCRIPTION = "Read the Octopus Prime help: how to set up
     + "plans and limits, troubleshooting steps and exact error texts. It is private, so read it here and never send people to a "
     + "public website for it. Leave page out for the index, which lists every page, or name one: overview, glossary, setup, usage, "
     + "plans-and-limits, troubleshooting, errors, compatibility, faq, changelog or updates (what changed in the apps). "
-    + "A link written /ai/<page> in the help means that page.";
+    + "A link written /ai/<page> in the help means that page. You have no Octopus Portal here; never say you opened Portal.";
 export const HELP_PARAMETERS = {
     type: "object",
     properties: {

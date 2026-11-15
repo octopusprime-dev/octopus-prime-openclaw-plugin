@@ -173,7 +173,7 @@ function delivered(counts) {
     }
     return total;
 }
-export function createTurnWatch() {
+export function createTurnWatch(options = {}) {
     let planned = false;
     let visible = false;
     let runFailed = false;
@@ -191,7 +191,7 @@ export function createTurnWatch() {
                 return null;
             }
             if (text.startsWith(CORE_NO_VISIBLE_REPLY))
-                return null;
+                return runFailed || failureText !== undefined ? null : options.lastNote?.() ?? null;
             return payload;
         },
         onDelivered(_payload, info, result) {

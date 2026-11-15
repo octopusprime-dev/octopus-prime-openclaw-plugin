@@ -36,16 +36,21 @@ const EVENT_REPEAT = {
     description: "create, update: how the event repeats from its start, for example {\"frequency\": \"weekly\", "
         + "\"weekdays\": [\"tue\", \"thu\"], \"until\": \"2026-12-31\"}. For update, null stops it.",
 };
-export const TASKS_TOOL_DESCRIPTION = [
-    "Create and manage tasks in Octopus Prime when someone asks.",
-    "create: a task for the person who asked (or someone else in this conversation, or yourself), in this",
-    "conversation or its project, with an optional due time, and repeating if asked; it shows as created by you.",
-    "list: tasks of this conversation, of its project, given to you, or given to the person who asked.",
+const TASKS_OPENING = [
+    "Use whenever a to-do comes up (\"remind me to\", \"we need to\", \"someone should\") or someone asks about tasks:",
+    "create it and say its ID back; do not just agree in prose.",
+    "create: a task for the person who asked (or someone else in this conversation, or yourself), with an optional",
+    "due time, and repeating if asked; it shows as created by you.",
+];
+const TASKS_CHANGES = [
     "update: mark a task done, in progress, open again or cancelled, change its due time, assignee, title, notes,",
     "priority, category, reminders or how it repeats.",
+    "assignees: who does it, up to 10; lead: the one who answers for it (the first when left out).",
+    "Everyone assigned gets its reminders.",
     "comment: add a comment in the task's thread when its thread is in this conversation.",
-    "You act with the permissions of the person who asked you; tasks are never deleted, only cancelled.",
-].join(" ");
+];
+const TASKS_CLOSING = "You act with the permissions of the person who asked you; tasks are never deleted, only cancelled.";
+export const TASKS_TOOL_DESCRIPTION = [...TASKS_OPENING, ...TASKS_CHANGES, TASKS_CLOSING].join(" ");
 export const TASKS_PARAMETERS = {
     type: "object",
     properties: {
@@ -55,9 +60,14 @@ export const TASKS_PARAMETERS = {
         notes: { type: ["string", "null"], description: "create, update: more about the task. For update, null takes "
                 + "the notes away." },
         due: { type: "string", description: "create, update: when it is due: YYYY-MM-DDTHH:MM in timezone, a day "
-                + "YYYY-MM-DD (due at its end), or an instant with its UTC offset. For update, null takes the due time away." },
+                + "YYYY-MM-DD (due at its end), or an instant with its UTC offset. Give the time whenever the person said "
+                + "one; a day alone only when no time was meant. For update, null takes the due time away." },
         timezone: { type: "string", description: ZONE },
         assignee: { type: "string", description: `create, update: who does it. ${WHO} For create, "me" when left out.` },
+        assignees: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 10,
+            description: "create, update: names as for assignee, instead of it. For update, replaces the assignees." },
+        lead: { type: "string", description: "create, update: one of the assignees. For update, alone, it changes only "
+                + "the lead." },
         place: { type: "string", enum: ["conversation", "project"], description: `create: where it belongs. ${PLACE}` },
         priority: { type: "string", enum: ["low", "normal", "high"], description: "create, update: its priority." },
         category: { type: ["string", "null"], description: "create, update: one of the organization's task "
@@ -77,16 +87,18 @@ export const TASKS_PARAMETERS = {
     required: ["action"],
     additionalProperties: false,
 };
-export const CALENDAR_TOOL_DESCRIPTION = [
-    "Create and manage calendar events in Octopus Prime when someone asks.",
-    "create: an event organized by the person who asked, in this conversation or its project, with people and",
-    "agents of this conversation invited; it shows as created by you.",
-    "It may repeat (daily, weekly on some days, monthly; every so many; until a day or so many times).",
-    "list: the events in a range (days or instants) of this conversation, of its project, or of the person who asked.",
+const CALENDAR_OPENING = [
+    "Use whenever a meeting, a call or anything else at a set time is agreed or asked for: put it on the calendar",
+    "(list first to check for clashes); do not just confirm it in prose.",
+    "create: an event organized by the person who asked, with people and agents of this conversation invited; it",
+    "shows as created by you. Invite a person only when they must be there.",
+];
+const CALENDAR_CLOSING = [
     "update or cancel: only events you created. Events are never deleted, only cancelled.",
-    "respond: answer an event the person who asked is invited to (going, maybe or no), for them.",
+    "respond: answer an event the person who asked is invited to, for them.",
     "You act with the permissions of the person who asked you.",
-].join(" ");
+];
+export const CALENDAR_TOOL_DESCRIPTION = [...CALENDAR_OPENING, ...CALENDAR_CLOSING].join(" ");
 export const CALENDAR_PARAMETERS = {
     type: "object",
     properties: {
@@ -126,43 +138,136 @@ export const PROJECTS_TOOL_DESCRIPTION = [
     "make_live: bring a project that is on hold back to Live projects. Do it only after the person who asked has",
     "said yes in this conversation: offer it, ask them, and act only on their yes.",
     "Nothing here can put a project on hold.",
+    "add_member: add a person to this project (or the project you name), so they are in all its channels. You act",
+    "with the rights of the person who asked: only an Owner, an Admin or the project's creator may. The person who",
+    "asked confirms first.",
 ].join(" ");
 export const PROJECTS_PARAMETERS = {
     type: "object",
     properties: {
-        action: { type: "string", enum: ["create", "list", "make_live"],
-            description: "create a project, list yours, or make one that is on hold live again (only after the person "
-                + "who asked said yes)." },
+        action: { type: "string", enum: ["create", "list", "make_live", "add_member"],
+            description: "create a project, list yours, make one that is on hold live again (only after the person "
+                + "who asked said yes), or add a person to one." },
         name: { type: "string", description: "create: the project's name (up to 80 characters)." },
         description: { type: "string", description: "create: what the project is (up to 500 characters)." },
         project_id: { type: "string", maxLength: 128, description: "make_live: the project's ID (prj_...)." },
+        project: { type: "string", maxLength: 128, description: "add_member: its name or ID; left out, this one's." },
+        person: { type: "string", maxLength: 200, description: "add_member: who, by name or ID." },
+        role: { type: "string", enum: ["member", "owner"] },
     },
     required: ["action"],
     additionalProperties: false,
 };
+export const SHELF_SENTENCE = "Use status shelved for something with no date: it goes on the person's Shelf with no owner and no card, in a group chat too, and they pick an owner later.";
+export const ASK_DESCRIPTION = "Ask the person first with a card they can edit and answer Yes, Shelf it (keep it for someday) or No: use it whenever you are not sure they want it, and always for money, messages to other people or someone else's things. Suggest the owners (you, them, or other people and agents here) and whether it is a task or an event; they can change both. Put everything in one card: the title, a short description, suggested owners and a date if there is one. Up to five cards show at once; the rest wait in line and appear as the person answers.";
+export const CHECK_DESCRIPTION = "Check a task or event before you act on it or on a reminder: it tells you if it is already handled or decided and what to do next.";
+export const CLOSE_ASK_DESCRIPTION = "When an ask you made is answered elsewhere, superseded, or no longer matters, close it with close_ask. Its card then says it is no longer needed.";
+export const TASKS_ITEMS_TOOL_DESCRIPTION = [
+    ...TASKS_OPENING, SHELF_SENTENCE, ...TASKS_CHANGES, `ask: ${ASK_DESCRIPTION}`, CLOSE_ASK_DESCRIPTION,
+    `check: ${CHECK_DESCRIPTION}`, TASKS_CLOSING,
+].join(" ");
+const INVOLVES = { type: "array", items: { type: "string", enum: ["money", "message_others", "others_things"] },
+    maxItems: 3 };
+const INVOLVES_SAYS = "say when it spends money, messages other people or touches someone else's things.";
+export const TASKS_ITEMS_PARAMETERS = {
+    ...TASKS_PARAMETERS,
+    properties: {
+        ...TASKS_PARAMETERS.properties,
+        action: { type: "string", enum: ["create", "list", "update", "comment", "ask", "close_ask", "check"],
+            description: "create a task, list tasks, update one, comment on one, ask the person first with a card, "
+                + "close an ask you made, or check one before you act." },
+        title: { type: "string", description: "create, update, ask: the title (up to 200 characters)." },
+        notes: { type: ["string", "null"], description: "create, update: more about the task; ask: a short description "
+                + "they can edit. For update, null takes the notes away." },
+        status: { type: "string", enum: ["active", "open", "in_progress", "done", "cancelled", "any", "shelved"],
+            description: "list: which to list (active, the default, is open and in progress). update: the new status "
+                + "(open, in_progress, done or cancelled). create: shelved only." },
+        mode: { type: "string", enum: ["quiet"], description: "create, update: quiet for your own task: you are its owner "
+                + "and nobody is notified." },
+        involves: { ...INVOLVES, description: `create, update, ask: ${INVOLVES_SAYS}` },
+        note: { type: "string", description: "update: with done or cancelled, a short note on why (up to 300 characters)." },
+        type: { type: "string", enum: ["task", "event"], description: "ask: a task or an event (an event needs at)." },
+        at: { type: "string", description: "ask: when, as due: a task's due time or an event's start." },
+        duration_min: { type: "integer", minimum: 5, maximum: 1440, description: "ask: an event's length in minutes "
+                + "(30 by default)." },
+        owners: { type: "array", items: { type: "string" }, maxItems: 10, description: "ask: your suggestion for who "
+                + "should own it (you, them, or other people and agents here); they confirm or change it. \"me\" is you, "
+                + "\"you\" is the person you are answering, else the ID of a person or agent here." },
+        task_id: { type: "string", description: "update, comment, check: the task's ID (task_...)." },
+        event_id: { type: "string", description: "check: an event's ID (cev_...), instead of task_id." },
+        card_id: { type: "string", description: "close_ask: the ask card's ID, from its answer (pc_...)." },
+    },
+};
+const CALENDAR_FOLLOW_UP_SENTENCES = "For your own follow-ups, create the event with mode quiet: it is yours and "
+    + "shows on your calendar, not the person's, and nobody is told. Put \"me\" in attendees only when the person who "
+    + "asked must be there; then it is on their calendar too and they get its reminders. Invite anyone else only when "
+    + "they must be there.";
+export const CALENDAR_ITEMS_TOOL_DESCRIPTION = [...CALENDAR_OPENING, CALENDAR_FOLLOW_UP_SENTENCES, ...CALENDAR_CLOSING]
+    .join(" ");
+export const CALENDAR_ITEMS_PARAMETERS = {
+    ...CALENDAR_PARAMETERS,
+    properties: {
+        ...CALENDAR_PARAMETERS.properties,
+        attendees: { ...CALENDAR_PARAMETERS.properties.attendees,
+            description: `${CALENDAR_PARAMETERS.properties.attendees.description} On your own (quiet) event they are on it `
+                + "only when you name \"me\"." },
+        scope: { type: "string", enum: ["conversation", "project", "person", "agent"],
+            description: "list: this conversation's events (default), its project's, the person who asked's, or yours "
+                + "(agent: your own events and those you are invited to)." },
+        mode: { type: "string", enum: ["quiet"], description: "create, update: quiet for your own event, such as a "
+                + "follow-up: you are its owner, it shows on your calendar and not the person's, and nobody is notified." },
+        involves: { ...INVOLVES, description: `create, update: ${INVOLVES_SAYS}` },
+    },
+};
 const ARGUMENTS = {
-    tasks: ["title", "notes", "due", "timezone", "assignee", "place", "priority", "category", "reminders", "repeat",
-        "scope", "status", "limit", "task_id", "text"],
+    tasks: ["title", "notes", "due", "timezone", "assignee", "assignees", "lead", "place", "priority", "category",
+        "reminders", "repeat", "scope", "status", "limit", "task_id", "text"],
     calendar: ["title", "start", "end", "all_day", "timezone", "description", "location", "meeting_link", "attendees",
         "reminders", "repeat", "place", "scope", "event_id", "response"],
-    projects: ["name", "description", "project_id"],
+    projects: ["name", "description", "project_id", "project", "person", "role"],
 };
 const ACTIONS = {
     tasks: ["create", "list", "update", "comment"],
     calendar: ["create", "list", "update", "cancel", "respond"],
-    projects: ["create", "list", "make_live"],
+    projects: ["create", "list", "make_live", "add_member"],
 };
-export function workRequest(session, tool, params) {
+const ITEM_ARGUMENTS = {
+    tasks: ["mode", "involves", "note", "type", "at", "duration_min", "owners", "event_id"],
+    calendar: ["mode", "involves"],
+    projects: [],
+};
+const ITEM_ACTIONS = {
+    tasks: ["ask", "close_ask", "check"], calendar: [], projects: [],
+};
+const CLOSE_ASK_ARGUMENTS = ["card_id"];
+export function usesItems(request) {
+    const { tool, action, args } = request;
+    return ITEM_ACTIONS[tool].includes(action) || ITEM_ARGUMENTS[tool].some((key) => Object.hasOwn(args, key))
+        || (tool === "tasks" && action === "create" && args.status === "shelved");
+}
+export function workRequest(session, tool, params, items = false) {
     const given = (params && typeof params === "object" ? params : {});
-    if (typeof given.action !== "string" || !ACTIONS[tool].includes(given.action)) {
-        throw new Error(`action must be one of: ${ACTIONS[tool].join(", ")}`);
+    const actions = items ? [...ACTIONS[tool], ...ITEM_ACTIONS[tool]] : ACTIONS[tool];
+    if (typeof given.action !== "string" || !actions.includes(given.action)) {
+        throw new Error(`action must be one of: ${actions.join(", ")}`);
     }
     if (tool === "projects" && given.action === "make_live"
         && (typeof given.project_id !== "string" || !given.project_id.trim())) {
         throw new Error("make_live needs the project's ID (project_id)");
     }
+    const named = (value) => typeof value === "string" && value.trim() !== "";
+    if (tool === "projects" && given.action === "add_member" && !named(given.person)) {
+        throw new Error("add_member needs the person to add (person)");
+    }
+    if (tool === "tasks" && given.action === "check" && named(given.task_id) === named(given.event_id)) {
+        throw new Error("check needs a task's ID (task_id) or an event's (event_id), one of them");
+    }
+    const closing = tool === "tasks" && given.action === "close_ask";
+    if (closing && !named(given.card_id))
+        throw new Error("close_ask needs the ask card's ID (card_id)");
     const args = {};
-    for (const key of ARGUMENTS[tool]) {
+    const keys = closing ? CLOSE_ASK_ARGUMENTS : items ? [...ARGUMENTS[tool], ...ITEM_ARGUMENTS[tool]] : ARGUMENTS[tool];
+    for (const key of keys) {
         if (Object.hasOwn(given, key) && given[key] !== undefined)
             args[key] = given[key];
     }
@@ -185,6 +290,21 @@ const REFUSALS = {
     refused: "Octopus Prime refused it.",
     rate_limited: "You created enough tasks, events and projects for now; try again later.",
     busy: "Octopus Prime could not do that just now. Try again in a moment.",
+    already_declined: "They said no to this before. Don't ask again.",
+    too_many: "Wait for an answer to your other questions first.",
+};
+export const ITEM_WORDS = {
+    asked: "Sent. They'll see the card and answer.",
+    queued: "Queued: it will show when the person has answered the others.",
+    closed: "Closed. The card now says it's no longer needed.",
+    merged: "Already on the Shelf; I added your words to it.",
+    dated: "It has a date, so it's a normal task.",
+    ownersLeftOff: "It has no owner yet: they pick one later.",
+};
+export const CHECK_WORDS = {
+    close: "Already handled: close it with a short note and say nothing.",
+    do: "Not handled yet: go ahead.",
+    ask_librarian: "Not sure yet: read the related decisions, ask the Librarian if needed, then decide.",
 };
 export function refusalMessage(reason, detail) {
     const said = typeof detail === "string" && detail.trim() ? detail.trim() : "";
@@ -203,6 +323,43 @@ function utc(time) {
     const iso = new Date(parsed).toISOString();
     return `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
 }
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function dayWords(day) {
+    const match = typeof day === "string" ? /^\d{4}-(\d{2})-(\d{2})$/u.exec(day) : null;
+    const month = match ? MONTHS[Number(match[1]) - 1] : undefined;
+    return match && month ? `${month} ${Number(match[2])}` : undefined;
+}
+function requestZone(request) {
+    const zone = typeof request.args?.timezone === "string" ? request.args.timezone.trim() : "";
+    if (!zone)
+        return undefined;
+    try {
+        new Intl.DateTimeFormat("en-US", { timeZone: zone });
+        return zone;
+    }
+    catch {
+        return undefined;
+    }
+}
+function inZone(time, zone) {
+    const parsed = typeof time === "string" ? Date.parse(time) : Number.NaN;
+    if (!zone || !Number.isFinite(parsed))
+        return utc(time);
+    const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+        hourCycle: "h23",
+    }).formatToParts(new Date(parsed));
+    const part = (type) => parts.find((one) => one.type === type)?.value ?? "";
+    return `${part("year")}-${part("month")}-${part("day")} ${part("hour")}:${part("minute")} (${zone})`;
+}
+function dueWords(task, zone) {
+    if (task.due_has_time === false) {
+        const day = dayWords(task.due_day) ?? dayWords(typeof task.due_at === "string" ? task.due_at.slice(0, 10) : "");
+        if (day)
+            return `${day} (no time)`;
+    }
+    return inZone(task.due_at, zone);
+}
 function where(request, item) {
     if (item.channel_id)
         return item.channel_id === request.channel_id ? "it is in this conversation" : "it is in a channel";
@@ -210,13 +367,18 @@ function where(request, item) {
         return "it is in the project, not in one of its channels";
     return "only the people on it see it";
 }
-function taskLine(task) {
+function taskLine(task, zone) {
     const assignee = isRecord(task.assignee) ? task.assignee : {};
     const parts = [`${quoted(task.title)} (ID ${oneLine(task.task_id)})`, oneLine(task.status) || "open"];
-    if (assignee.name)
+    const others = Array.isArray(task.assignees) ? task.assignees.filter(isRecord) : [];
+    if (others.length > 1) {
+        const said = others.map((one) => `${oneLine(one.name)}${one.type === "agent" ? " (agent)" : ""}`);
+        parts.push(`for ${said.join(", ")}, led by ${said[0]}`);
+    }
+    else if (assignee.name)
         parts.push(`for ${oneLine(assignee.name)}${assignee.type === "agent" ? " (agent)" : ""}`);
     if (task.due_at)
-        parts.push(`due ${utc(task.due_at)}${task.overdue ? ", overdue" : ""}`);
+        parts.push(`due ${dueWords(task, zone)}${task.overdue ? ", overdue" : ""}`);
     if (task.priority && task.priority !== "normal")
         parts.push(`${oneLine(task.priority)} priority`);
     if (task.category)
@@ -263,16 +425,57 @@ function notSet(request, item) {
     const wanted = isRecord(asked) && asked.frequency !== "none";
     return wanted && !Object.hasOwn(item, "repeats") ? NOT_SET : "";
 }
+function checkText(check) {
+    if (!isRecord(check))
+        throw new Error(UNREADABLE);
+    const next = typeof check.next === "string" && Object.hasOwn(CHECK_WORDS, check.next)
+        ? CHECK_WORDS[check.next] : oneLine(check.what_to_do);
+    if (!next)
+        throw new Error(UNREADABLE);
+    const lines = [next];
+    const linked = Array.isArray(check.linked) ? check.linked.filter(isRecord) : [];
+    if (linked.length) {
+        lines.push(`Linked: ${linked.map((card) => `${quoted(card.title)} (${oneLine(card.kind)}, ${oneLine(card.state)})`).join("; ")}`);
+    }
+    const decisions = Array.isArray(check.decisions) ? check.decisions.filter(isRecord) : [];
+    for (const decision of decisions)
+        lines.push(`Decision ${oneLine(decision.id)}: ${quoted(decision.text)}`);
+    return lines.join("\n");
+}
+function createdTaskText(request, frame, task) {
+    if (typeof frame.merged_into === "string" && frame.merged_into)
+        return `${ITEM_WORDS.merged} ${taskLine(task, requestZone(request))}.`;
+    return `Created task ${taskLine(task, requestZone(request))}; ${where(request, task)}.`
+        + (frame.became_dated === true ? ` ${ITEM_WORDS.dated}` : "")
+        + (frame.owners_left_off === true ? ` ${ITEM_WORDS.ownersLeftOff}` : "");
+}
+const cardNamed = (frame) => (typeof frame.card_id === "string" && frame.card_id ? ` Card ID: ${oneLine(frame.card_id)}.` : "");
 export function workToolResult(request, frame) {
     const { tool, action } = request;
     let text;
-    if (tool === "tasks") {
+    if ((tool === "tasks" || tool === "calendar") && frame.converted_to_ask === true) {
+        text = (oneLine(frame.detail) || ITEM_WORDS.asked) + cardNamed(frame);
+    }
+    else if (tool === "tasks" && action === "ask") {
+        if (typeof frame.card_id !== "string" || !frame.card_id)
+            throw new Error(UNREADABLE);
+        text = (frame.state === "queued" ? oneLine(frame.detail) || ITEM_WORDS.queued : ITEM_WORDS.asked) + cardNamed(frame);
+    }
+    else if (tool === "tasks" && action === "close_ask") {
+        if (typeof frame.card_id !== "string" || !frame.card_id)
+            throw new Error(UNREADABLE);
+        text = ITEM_WORDS.closed;
+    }
+    else if (tool === "tasks" && action === "check") {
+        text = checkText(frame.check);
+    }
+    else if (tool === "tasks") {
         if (action === "list") {
             if (!Array.isArray(frame.tasks))
                 throw new Error(UNREADABLE);
             const tasks = frame.tasks.filter(isRecord);
             text = tasks.length
-                ? [`${tasks.length} task${tasks.length === 1 ? "" : "s"}:`, ...tasks.map((task) => `- ${taskLine(task)}`)].join("\n")
+                ? [`${tasks.length} task${tasks.length === 1 ? "" : "s"}:`, ...tasks.map((task) => `- ${taskLine(task, requestZone(request))}`)].join("\n")
                 : "No tasks matched.";
             if (frame.truncated === true)
                 text += "\nThere are more; narrow the list.";
@@ -285,8 +488,8 @@ export function workToolResult(request, frame) {
         else {
             if (!isRecord(frame.task))
                 throw new Error(UNREADABLE);
-            text = `${action === "create" ? "Created task" : "Updated task"} ${taskLine(frame.task)}; ${where(request, frame.task)}.`
-                + notSet(request, frame.task);
+            text = (action === "create" ? createdTaskText(request, frame, frame.task)
+                : `Updated task ${taskLine(frame.task, requestZone(request))}; ${where(request, frame.task)}.`) + notSet(request, frame.task);
         }
     }
     else if (tool === "calendar") {
@@ -330,6 +533,11 @@ export function workToolResult(request, frame) {
         text = project.was_on_hold === false
             ? `Project ${named} was already live.`
             : `Made project ${named} live again; it is back in Live projects.`;
+    }
+    else if (action === "add_member") {
+        if (typeof frame.card_id !== "string" || !frame.card_id)
+            throw new Error(UNREADABLE);
+        text = ITEM_WORDS.asked;
     }
     else {
         if (!isRecord(frame.project))

@@ -4,11 +4,14 @@ import { createStandardRawEventIngressMonitor } from "openclaw/plugin-sdk/channe
 import { parseCortex } from "./agent-cortex.js";
 import { parseInboundChecklist } from "./checklist-card.js";
 import { parseInboundCompare } from "./compare-card.js";
+import { parseDecisions } from "./decisions.js";
+import { parseOpenWork } from "./session-home.js";
 import { parseFrameChannels, parseProjectName } from "./channel-directory.js";
 import { parseInboundPictures } from "./inbound-media.js";
 import { parseChecklistRow } from "./live-checklist.js";
 import { MessageTurns } from "./message-turns.js";
 import { parseTraining } from "./octopus-training.js";
+import { parseProjectBrief } from "./project-brief.js";
 import { parseContinuationRecent } from "./quiet-continuation.js";
 import { parseSessionReset } from "./session-reset.js";
 import { SqliteIngressQueue } from "./sqlite-ingress-queue.js";
@@ -71,11 +74,13 @@ export function parseInboundFrame(raw) {
     const noAgentToAgent = projectId !== undefined && frame.no_agent_to_agent === true;
     const projectChannels = projectId !== undefined ? parseFrameChannels(frame.project_channels) : undefined;
     const projectName = projectChannels ? parseProjectName(frame.project_name) : undefined;
+    const projectBrief = projectId !== undefined ? parseProjectBrief(frame.project_brief) : undefined;
     const twoFactor = sender.two_factor === true;
     const access = sender.command_access;
     const commandAccess = access === "owner" || access === "manager" ? access : undefined;
     const training = parseTraining(frame.octopus_training);
     const cortex = parseCortex(frame.cortex);
+    const decisions = parseDecisions(frame.decisions);
     const audited = frame.audited === true;
     const agentSession = frame.agent_session === true;
     const continuation = frame.session_continuation === true;
@@ -93,6 +98,7 @@ export function parseInboundFrame(raw) {
     const reaction = parseInboundReaction(frame.reaction);
     const checklist = parseInboundChecklist(frame.checklist);
     const compare = parseInboundCompare(frame.compare);
+    const openWork = parseOpenWork(frame.open_work);
     return {
         type: "message.inbound",
         event_id: frame.event_id,
@@ -113,6 +119,7 @@ export function parseInboundFrame(raw) {
         ...(projectName ? { project_name: projectName } : {}),
         ...(training ? { octopus_training: training } : {}),
         ...(cortex ? { cortex } : {}),
+        ...(decisions ? { decisions } : {}),
         ...(audited ? { audited: true } : {}),
         ...(agentSession ? { agent_session: true } : {}),
         ...(continuation ? { session_continuation: true } : {}),
@@ -128,6 +135,8 @@ export function parseInboundFrame(raw) {
         ...(reaction ? { reaction } : {}),
         ...(checklist ? { checklist } : {}),
         ...(compare ? { compare } : {}),
+        ...(openWork ? { open_work: openWork } : {}),
+        ...(projectBrief ? { project_brief: projectBrief } : {}),
     };
 }
 const nonRetryable = (error) => error instanceof AgentNotConfiguredError || error instanceof InvalidInboundFrameError;

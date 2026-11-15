@@ -28,7 +28,11 @@
       "octopus_help",
       "octopus_channels",
       "octopus_checklist",
-      "octopus_compare"
+      "octopus_compare",
+      "octopus_helper_card",
+      "octopus_promise_card",
+      "octopus_gateway_restart",
+      "octopus_apps"
     ]
   },
   "cliCommands": [
@@ -131,6 +135,34 @@
         "messaging"
       ],
       "sideEffecting": true
+    },
+    "octopus_helper_card": {
+      "profiles": [
+        "coding",
+        "messaging"
+      ],
+      "sideEffecting": true
+    },
+    "octopus_promise_card": {
+      "profiles": [
+        "coding",
+        "messaging"
+      ],
+      "sideEffecting": true
+    },
+    "octopus_gateway_restart": {
+      "profiles": [
+        "coding",
+        "messaging"
+      ],
+      "sideEffecting": true
+    },
+    "octopus_apps": {
+      "profiles": [
+        "coding",
+        "messaging"
+      ],
+      "sideEffecting": true
     }
   },
   "configSchema": {
@@ -168,7 +200,8 @@
                     "enum": [
                       "env",
                       "file",
-                      "exec"
+                      "exec",
+                      "store"
                     ]
                   },
                   "provider": {
@@ -225,7 +258,8 @@
                           "enum": [
                             "env",
                             "file",
-                            "exec"
+                            "exec",
+                            "store"
                           ]
                         },
                         "provider": {

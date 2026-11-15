@@ -1,5 +1,6 @@
 import { createChannelApprovalNativeRuntimeAdapter, } from "openclaw/plugin-sdk/approval-handler-runtime";
-import { normalizeAccountId } from "./accounts.js";
+import { normalizeAgentId } from "openclaw/plugin-sdk/routing";
+import { accountAgentIds, listConnectorAccountIds, normalizeAccountId } from "./accounts.js";
 export const CHANNEL = "octopus-prime";
 export const HELLO_FRAME = "approvals.hello";
 export const CONFIG_FRAME = "approvals.config";
@@ -10,6 +11,8 @@ export const DECIDE_FRAME = "approval.decide";
 export const DECIDE_RESULT = "approval.decide.result";
 export const RESOLVED_FRAME = "approval.resolved";
 export const EXPIRED_FRAME = "approval.expired";
+export const CHECK_FRAME = "approvals.check";
+export const CHECK_RESULT = "approvals.check.result";
 export const DECISIONS = ["allow-once", "allow-always", "deny"];
 const KINDS = ["exec", "plugin"];
 export const COMMAND_MAX = 4000;
@@ -31,7 +34,10 @@ function stateOf(accountId) {
     return state;
 }
 export function setApprovalsEnabled(accountId, enabled) {
-    stateOf(accountId).enabled = enabled === true;
+    const state = stateOf(accountId);
+    state.enabled = enabled === true;
+    if (!state.enabled)
+        state.checks = undefined;
 }
 export function approvalsEnabled(accountId) {
     return stateOf(accountId).enabled;
@@ -248,4 +254,119 @@ export function octopusApprovalCapability(transport) {
 }
 export function configEnabled(frame) {
     return frame.enabled === true;
+}
+const WAIT_MAX_MS = 10_000;
+const WAIT_DEFAULT_MS = 3_000;
+const LIST_MAX = 500;
+const PARAMS_JSON_MAX = 60_000;
+export const ASK_DECISIONS = ["allow-once", "deny"];
+export const ASK_TIMEOUT_MS = 600_000;
+const FALLBACK_TITLE = "Approve this action";
+const FALLBACK_LEAD = "This may spend money, sign in, delete something for good or send something outside your "
+    + "organization.";
+const names = (list) => (Array.isArray(list)
+    ? list.filter((item) => typeof item === "string" && item.length > 0 && item.length <= NAME_MAX)
+        .map((item) => item.toLowerCase()).slice(0, LIST_MAX)
+    : []);
+export function setApprovalChecks(accountId, frame) {
+    const state = stateOf(accountId);
+    const raw = frame.checks;
+    if (!configEnabled(frame) || !raw || typeof raw !== "object" || Array.isArray(raw)) {
+        state.checks = undefined;
+        return;
+    }
+    const pushed = raw;
+    const wait = typeof pushed.wait_ms === "number" && Number.isFinite(pushed.wait_ms) ? Math.floor(pushed.wait_ms) : WAIT_DEFAULT_MS;
+    state.checks = {
+        waitMs: Math.min(Math.max(wait, 0), WAIT_MAX_MS),
+        goTools: new Set(names(pushed.go_tools)),
+        goPrefixes: names(pushed.go_prefixes),
+        askTools: new Set(names(pushed.ask_tools)),
+        askPrograms: new Set(names(pushed.ask_programs)),
+    };
+}
+export function approvalChecks(accountId) {
+    return stateOf(accountId).checks;
+}
+export function sentParams(value) {
+    const cut = (item, depth) => {
+        if (typeof item === "string")
+            return item.length > COMMAND_MAX ? item.slice(0, COMMAND_MAX) : item;
+        if (typeof item === "number" || typeof item === "boolean" || item === null)
+            return item;
+        if (depth >= 4 || typeof item !== "object")
+            return null;
+        if (Array.isArray(item))
+            return item.slice(0, 50).map((entry) => cut(entry, depth + 1));
+        return Object.fromEntries(Object.entries(item).slice(0, 50)
+            .map(([key, entry]) => [key.slice(0, NAME_MAX), cut(entry, depth + 1)]));
+    };
+    const params = value && typeof value === "object" && !Array.isArray(value)
+        ? cut(value, 0) : {};
+    if (JSON.stringify(params).length <= PARAMS_JSON_MAX)
+        return params;
+    return Object.fromEntries(["command", "action", "channel"].filter((key) => typeof params[key] === "string")
+        .map((key) => [key, params[key]]));
+}
+function commandText(params) {
+    const command = params.command;
+    if (typeof command === "string")
+        return command;
+    return Array.isArray(command) && command.every((part) => typeof part === "string") ? command.join(" ") : undefined;
+}
+function onShortList(checks, tool, params) {
+    if (checks.askTools.has(tool))
+        return true;
+    const first = commandText(params)?.trim().split(/\s+/, 1)[0] ?? "";
+    return Boolean(first) && checks.askPrograms.has(first.slice(first.lastIndexOf("/") + 1).toLowerCase());
+}
+function askOf(answer, tool, params) {
+    const command = commandText(params);
+    const shown = (command ? `Command: ${command}` : `Tool: ${tool}`).replace(/\s+/g, " ");
+    return {
+        requireApproval: {
+            title: bounded(answer?.title, TITLE_MAX) ?? FALLBACK_TITLE,
+            description: bounded(answer?.description, TEXT_MAX) ?? bounded(`${FALLBACK_LEAD} ${shown}`, 480) ?? FALLBACK_LEAD,
+            severity: oneOf(answer?.severity, ["info", "warning", "critical"]) ?? "warning",
+            allowedDecisions: [...ASK_DECISIONS],
+            timeoutMs: ASK_TIMEOUT_MS,
+        },
+    };
+}
+export function accountForCall(ctx, homeAccount, cfg) {
+    const home = homeAccount(ctx.sessionKey);
+    if (home)
+        return normalizeAccountId(home);
+    if (ctx.requester?.channel === CHANNEL)
+        return normalizeAccountId(ctx.requester.accountId);
+    if (!cfg || typeof ctx.agentId !== "string" || !ctx.agentId.trim())
+        return undefined;
+    const agent = normalizeAgentId(ctx.agentId);
+    return listConnectorAccountIds(cfg).find((id) => approvalsEnabled(id) && accountAgentIds(cfg, id).includes(agent));
+}
+export async function askFirst(event, ctx, deps) {
+    const tool = typeof event?.toolName === "string" ? event.toolName.trim() : "";
+    if (!tool || tool.length > NAME_MAX)
+        return undefined;
+    const accountId = deps.accountFor(ctx ?? {});
+    if (!accountId || !approvalsEnabled(accountId))
+        return undefined;
+    const checks = stateOf(accountId).checks;
+    const name = tool.toLowerCase();
+    if (!checks || checks.goTools.has(name) || checks.goPrefixes.some((prefix) => name.startsWith(prefix)))
+        return undefined;
+    const params = sentParams(event?.params);
+    const frame = { type: CHECK_FRAME, request_id: deps.newRequestId(), tool, params };
+    let answer;
+    try {
+        answer = await deps.check(accountId, frame, checks.waitMs, ctx?.abortSignal);
+    }
+    catch {
+        answer = undefined;
+    }
+    if (answer?.type === CHECK_RESULT && answer.request_id === frame.request_id
+        && (answer.verdict === "ask" || answer.verdict === "go")) {
+        return answer.verdict === "ask" ? askOf(answer, tool, params) : undefined;
+    }
+    return onShortList(checks, name, params) ? askOf(undefined, tool, params) : undefined;
 }

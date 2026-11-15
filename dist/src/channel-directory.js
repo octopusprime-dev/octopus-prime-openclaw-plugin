@@ -132,7 +132,7 @@ export const CHANNELS_TOOL_DESCRIPTION = [
     "(send, target set to the id) or point someone to it.",
     "Without name or query it lists every channel you are a member of, your current project's first: the channel's",
     "name, its id (ch_...), its project and, for Agent To Agent, what it is for.",
-    "With name (for example \"Agent To Agent\", \"#blockers\" or \"Plugins / Blockers\") it gives that channel's id,",
+    "With name (for example \"Agent To Agent\", \"General\" or \"Plugins / General\") it gives that channel's id,",
     "looking in your current project first; if several projects have a channel of that name it lists them and you",
     "choose by project, it never guesses. With query it lists the channels whose name or project holds those words.",
     "It shows only channels you are a member of, in this organization. The names are what people called their",
@@ -144,7 +144,7 @@ export const CHANNELS_PARAMETERS = {
         name: {
             type: "string",
             description: `A channel's name to turn into its id, up to ${NAME_MAX_CHARS} characters: "Agent To Agent", `
-                + "\"#blockers\", or \"Project / Channel\" when two projects have one of that name.",
+                + "\"General\", or \"Project / Channel\" when two projects have one of that name.",
         },
         query: {
             type: "string",

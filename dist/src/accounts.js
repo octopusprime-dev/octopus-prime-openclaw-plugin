@@ -57,24 +57,23 @@ export function withAccountConfig(cfg, accountId, fields) {
         },
     };
 }
+export function accountBinding(raw) {
+    const binding = record(raw);
+    const match = record(binding?.match);
+    if (!binding || !match || binding.type === "acp")
+        return undefined;
+    if (typeof match.channel !== "string" || match.channel.trim().toLowerCase() !== OCTOPUS_CHANNEL_ID)
+        return undefined;
+    if (match.peer !== undefined || match.guildId !== undefined || match.teamId !== undefined || match.roles !== undefined)
+        return undefined;
+    const accountId = typeof match.accountId === "string" ? match.accountId.trim() : "";
+    if (typeof binding.agentId !== "string" || !accountId)
+        return undefined;
+    return { agentId: normalizeAgentId(binding.agentId), accountId: accountId === "*" ? "*" : normalizeAccountId(accountId) };
+}
 function accountBindings(cfg) {
     const bindings = Array.isArray(cfg.bindings) ? cfg.bindings : [];
-    const found = [];
-    for (const raw of bindings) {
-        const binding = record(raw);
-        const match = record(binding?.match);
-        if (!binding || !match || binding.type === "acp")
-            continue;
-        if (typeof match.channel !== "string" || match.channel.trim().toLowerCase() !== OCTOPUS_CHANNEL_ID)
-            continue;
-        if (match.peer !== undefined || match.guildId !== undefined || match.teamId !== undefined || match.roles !== undefined)
-            continue;
-        const accountId = typeof match.accountId === "string" ? match.accountId.trim() : "";
-        if (typeof binding.agentId !== "string" || !accountId)
-            continue;
-        found.push({ agentId: normalizeAgentId(binding.agentId), accountId: accountId === "*" ? "*" : normalizeAccountId(accountId) });
-    }
-    return found;
+    return bindings.map(accountBinding).filter((binding) => binding !== undefined);
 }
 export function accountAgentIds(cfg, accountId) {
     const agents = listAgentIds(cfg);
@@ -87,4 +86,8 @@ export function accountAgentIds(cfg, accountId) {
     const offered = new Set(bindings.filter((binding) => binding.accountId === id || binding.accountId === "*")
         .map((binding) => binding.agentId));
     return agents.filter((agent) => offered.has(agent) || (!named && !bound.has(agent)));
+}
+export function agentAccountIds(cfg, agentId) {
+    const agent = normalizeAgentId(agentId);
+    return listConnectorAccountIds(cfg).filter((id) => accountEnabled(cfg, id) && accountAgentIds(cfg, id).includes(agent));
 }

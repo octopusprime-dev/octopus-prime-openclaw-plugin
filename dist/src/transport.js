@@ -7,30 +7,39 @@ import { resolveAgentIdentity } from "openclaw/plugin-sdk/agent-runtime";
 import { resolveApprovalOverGateway } from "openclaw/plugin-sdk/approval-gateway-runtime";
 import { isApprovalNotFoundError, PlatformMessageNotDispatchedError } from "openclaw/plugin-sdk/error-runtime";
 import { questionGatewayRuntime } from "openclaw/plugin-sdk/question-gateway-runtime";
-import { CORTEX_UNAVAILABLE, isCortexFrame, OWN_FILES_EVERY_MS, ownFilesFrame } from "./agent-cortex.js";
+import { CORTEX_HABITS_FRAME, CORTEX_HABITS_RESULT, CORTEX_UNAVAILABLE, HABITS_UNAVAILABLE, isCortexFrame, isHabitsFrame, notesLoadFrame, notesLoadState, OWN_FILES_EVERY_MS, ownFilesFrame, } from "./agent-cortex.js";
 import { isNestFrame, NEST_UNAVAILABLE } from "./agent-nest.js";
-import { REJECTED_FRAME as WORK_REJECTED, RESULT_FRAME as WORK_RESULT, } from "./agent-work.js";
-import { CONFIG_FRAME as APPROVALS_CONFIG, DECIDE_FRAME as APPROVAL_DECIDE, HELLO_FRAME as APPROVALS_HELLO, REQUEST_REJECTED as APPROVAL_REJECTED, REQUEST_RESULT as APPROVAL_RESULT, configEnabled, decideApproval, setApprovalsEnabled, } from "./approvals.js";
+import { DECISIONS_CAPABILITY, DECISIONS_UNAVAILABLE, isDecisionsFrame } from "./decisions.js";
+import { REJECTED_FRAME as WORK_REJECTED, RESULT_FRAME as WORK_RESULT, usesItems, } from "./agent-work.js";
+import { CHECK_RESULT as APPROVAL_CHECK_RESULT, CONFIG_FRAME as APPROVALS_CONFIG, DECIDE_FRAME as APPROVAL_DECIDE, HELLO_FRAME as APPROVALS_HELLO, REQUEST_REJECTED as APPROVAL_REJECTED, REQUEST_RESULT as APPROVAL_RESULT, configEnabled, decideApproval, setApprovalChecks, setApprovalsEnabled, } from "./approvals.js";
 import { postBackupFrame, RUN_FRAME as BACKUP_RUN_FRAME } from "./backup.js";
 import { createGatewayBackup } from "./backup-gateway.js";
 import { REJECTED_FRAME as HISTORY_REJECTED, RESULT_FRAME as HISTORY_RESULT, } from "./channel-history.js";
 import { FLUSH_WAIT_MS, REJECTED_FRAME as RESET_REJECTED, RESET_FRAME, RESULT_FRAME as RESET_RESULT, ALLOW_COMMAND, STATUS_FRAME as RESET_STATUS, STATUS_GIVE_UP_MS, STATUS_LOOK_MS, STATUS_REPEAT_MS, markResetPending, pendingResetId, requestGatewayRestart, requestGatewayRestartNow, resetRequestId, takeReset, takeResetNow, DRAIN_DEBOUNCE_MS, DRAIN_LOOK_MS, GatewayRestartingError, SESSIONS_MAX, activityLabel, beginDrain, currentDrain, drainAdmits, drainWaitMs, endDrain, resetMode, takeForcedRestart, } from "./gateway-reset.js";
+import { RESULT_FRAME as RESTART_RESULT } from "./gateway-restart.js";
+import { ANSWER_WAIT_MS as APPS_ANSWER_WAIT_MS, REJECTED_FRAME as APPS_REJECTED, RESULT_FRAME as APPS_RESULT, answerOutcome as appsOutcome, requestLogLine as appsLogLine, waitForApps, } from "./octopus-apps.js";
 import { CLOSE_CODE as STOP_CLOSE_CODE, GatewayStoppedError, RESULT_FRAME as STOP_RESULT, RESUMED_FRAME, STOP_FLUSH_WAIT_MS, STOPPED_FRAME, isStopStateFrame, isWakeFrame, leftRunningReason, requestGatewayStop, stopRequestId, stopsProgram, } from "./gateway-stop.js";
 import { dispatchOctopusInbound, octopusSessionKey } from "./host-dispatch.js";
 import { loadInboundPictures } from "./inbound-media.js";
+import { answerJoinOrg, answerLeaveOrg, forgetRefusedAccount, isJoinedAccount, JOIN_ORG_FRAME, LEAVE_ORG_FRAME, } from "./join-org.js";
+import { loadSessionGuard, sessionGuardAvailable } from "./session-guard.js";
 import { createOctopusIngress } from "./ingress.js";
-import { CHECKLIST_RECONCILE_FRAME, CHECKLIST_REFRESH_FRAME, liveChecklist } from "./live-checklist.js";
-import { logBookAnswer, READ_FRAME } from "./log-book.js";
+import { CHECKLIST_RECONCILE_FRAME, CHECKLIST_REFRESH_FRAME, CHECKLIST_UNPACK_FRAME, liveChecklist, } from "./live-checklist.js";
+import { UPDATE_NOTICE_FRAME, createUpdateNoticeLog } from "./update-notice.js";
+import { RETRIES_GIVEN_UP_TYPE, SILENT_FAILURES_REJECTED_FRAME, SILENT_FAILURES_RESULT_FRAME, createSilentFailureReporter, failureTypeOf, } from "./silent-failures.js";
+import { logBookAnswer, parseSummaryRequest, projectSessionOf, READ_FRAME, rememberSummaryRequest, SUMMARY_REQUEST_FRAME, summaryTurnMessage, } from "./log-book.js";
 import { MESSAGE_EDITED_FRAME, noteMessageEdited, parseMessageEdited } from "./message-edited.js";
 import { MESSAGE_REACTION_FRAME, noteMessageReaction, parseMessageReaction, reactionAckFrame, } from "./message-reaction.js";
 import { BUSY_SAMPLE_EVERY_MS, hostCommandRunner, loadProtectionOf, machineSampler, machineStatsShared, } from "./machine-stats.js";
-import { REJECTED_FRAME as FEEDBACK_REJECTED, RESULT_FRAME as FEEDBACK_RESULT } from "./feedback.js";
+import { REJECTED_FRAME as FEEDBACK_REJECTED, RESULT_FRAME as FEEDBACK_RESULT, SETTINGS_FRAME as AGENT_FEEDBACK_SETTINGS, agentFeedbackSettingsOf, } from "./feedback.js";
 import { HELP_PATH, UNKNOWN_PAGE_DETAIL } from "./app-help.js";
 import { fetchChannelDirectory, fetchChannelMembers, } from "./channel-directory.js";
 import { folderBody, REJECTED_FRAME as FOLDER_REJECTED, RESULT_FRAME as FOLDER_RESULT } from "./project-folder.js";
 import { ANSWER_FRAME, answerResultFrame, closedFrame, parseQuestionAnswer, resolveAnswer, } from "./questions.js";
 import { ANNOUNCEMENT_REPLY_DROPPED, announcementAckFrame, } from "./announcement.js";
-import { AGENT_APPROVALS_CAPABILITY, AGENT_MODELS_CAPABILITY, AGENT_UNAVAILABLE_CAPABILITY, AGENT_USAGE_CAPABILITY, ANNOUNCEMENTS_CAPABILITY, AGENT_WORK_CAPABILITY, ASK_USER_CAPABILITY, assertProtocolWelcome, BACKUP_CAPABILITY, CHANNEL_HISTORY_CAPABILITY, CORTEX_CAPABILITY, FEEDBACK_CAPABILITY, INBOUND_MEDIA_CAPABILITY, LIVE_CHECKLIST_CAPABILITY, LOG_BOOK_CAPABILITY, MACHINE_STATS_CAPABILITY, MESSAGE_CHECKLIST_CAPABILITY, MESSAGE_CHECKLIST_DONE_RESULT_FRAME, MESSAGE_COMPARE_CAPABILITY, MESSAGE_REACTION_CAPABILITY, NEST_CAPABILITY, negotiationFrame, PROJECT_FOLDER_CAPABILITY, RICH_PRESENTATION_CAPABILITY, SESSION_STATS_CAPABILITY, SESSION_TITLE_CAPABILITY, SLASH_COMMANDS_CAPABILITY, TURN_SILENCE_CAPABILITY, welcomeOffers, } from "./protocol.js";
+import { AGENT_APPROVALS_CAPABILITY, AGENT_ITEMS_CAPABILITY, AGENT_MODELS_CAPABILITY, AGENT_RESTARTS_CAPABILITY, AGENT_UNAVAILABLE_CAPABILITY, AGENT_USAGE_CAPABILITY, ANNOUNCEMENTS_CAPABILITY, AGENT_WORK_CAPABILITY, APPS_CAPABILITY, ASK_USER_CAPABILITY, assertProtocolWelcome, BACKUP_CAPABILITY, CHANNEL_HISTORY_CAPABILITY, CORTEX_CAPABILITY, CORTEX_HABITS_CAPABILITY, NOTES_LOAD_CAPABILITY, FEEDBACK_CAPABILITY, AGENT_FEEDBACK_CAPABILITY, INBOUND_MEDIA_CAPABILITY, LIVE_CHECKLIST_CAPABILITY, HELPER_CARDS_CAPABILITY, CLAIMS_CAPABILITY, CLAIM_CHECK_FRAME, CLAIM_HELD_FRAME, CLAIM_OUTSIDE_FRAME, CLAIM_STATUS_FRAME, CLAIM_TAKE_FRAME, CLAIM_TAKEN_FRAME, PROMISE_REFUSED_FRAME, LOG_BOOK_CAPABILITY, MACHINE_STATS_CAPABILITY, MESSAGE_CHECKLIST_CAPABILITY, MESSAGE_CHECKLIST_DONE_RESULT_FRAME, MESSAGE_COMPARE_CAPABILITY, MESSAGE_REACTION_CAPABILITY, NEST_CAPABILITY, negotiationFrame, PLUGIN_VERSION, PROJECT_FOLDER_CAPABILITY, SILENT_FAILURES_CAPABILITY, RICH_PRESENTATION_CAPABILITY, SESSION_GUARD_CAPABILITY, SESSION_STATS_CAPABILITY, SESSION_TITLE_CAPABILITY, SLASH_COMMANDS_CAPABILITY, TURN_SILENCE_CAPABILITY, welcomeOffers, } from "./protocol.js";
+import { homeOfSession, sessionHomes } from "./session-bindings.js";
+import { sessionHomeFrame } from "./session-home.js";
 import { readSessionEntry, readSessionStats, sessionStatsFrame } from "./session-stats.js";
 import { deleteOctopusSession } from "./session-reset.js";
 import { commandsReport } from "./slash-commands.js";
@@ -41,6 +50,8 @@ import { loadReplyFile, MAX_REPLY_FILE_BYTES, MAX_REPLY_FILES, } from "./reply-m
 import { OUTBOUND_FRAME_MAX_BYTES, OUTBOUND_ID_MAX_LENGTH, REPLY_PART_MAX_CHARS, replyPartOutboundId, splitReply, splitReplyFrom, wholeReplySave, } from "./reply-parts.js";
 import { publishSharedValue, sharedValue } from "./shared-state.js";
 import { agentAvailableFrame, agentUnavailableFrame, HELD_FOR_REVIEW, HELD_REPLY_NOTICE, HELD_REPLY_RESULT, heldNoticeOutboundId, TURN_FAILED_NOTICE, turnSilentFrame, UNAVAILABLE_CAUSES, } from "./turn-failure.js";
+import { forgetTurnAttachments } from "./turn-attachments.js";
+const CLAIM_CHECK_KEY = "current";
 const OUTBOUND_READY_WAIT_MS = 30_000;
 const OUTBOUND_RECEIPT_TIMEOUT_MS = 20_000;
 const MAX_OUTBOUND_WRITES = 3;
@@ -61,6 +72,8 @@ const FILE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const FILE_REFUSALS = new Set(["too_many_attachments", "invalid_attachments", "attachments_unavailable"]);
 const REMEMBERED_UPLOADS = 1_000;
 class ConnectorSocketClosedError extends Error {
+}
+class OutboundTimeoutError extends Error {
 }
 const REFUSED_RETRY_MAX_MS = 300_000;
 function upgradeRefusalStatus(error) {
@@ -166,9 +179,11 @@ export class FolderRefusedError extends Error {
 }
 export class FeedbackRefusedError extends Error {
     reason;
-    constructor(reason) {
+    frame;
+    constructor(reason, frame = {}) {
         super(`Backend refused the bug report: ${reason}`);
         this.reason = reason;
+        this.frame = frame;
     }
 }
 export class HelpRefusedError extends Error {
@@ -203,6 +218,16 @@ export class AgentWorkRefusedError extends Error {
         this.code = code;
     }
 }
+export class RestartUnansweredError extends Error {
+    constructor() {
+        super("Octopus Prime did not answer the restart booking");
+    }
+}
+export class AppsUnansweredError extends Error {
+    constructor() {
+        super("Octopus Prime did not answer the app request");
+    }
+}
 export class AuditRefusedError extends Error {
     reason;
     constructor(reason) {
@@ -217,6 +242,7 @@ class OutboundRejectedError extends Error {
         this.reason = reason;
     }
 }
+const NOT_HOME = "not_home";
 const POST_REFUSALS = {
     invalid_post: "the message was empty or malformed",
     organization_unavailable: "the organization is closed",
@@ -232,6 +258,8 @@ const POST_REFUSALS = {
     invalid_attachments: "its files were not named as file ids",
     attachments_unavailable: "a file it named was not uploaded for it or is no longer kept",
     [HELD_FOR_REVIEW]: "it was held for review",
+    [NOT_HOME]: "this work started in another conversation: post it there instead, where people see a ✋. "
+        + "Post elsewhere only when someone @mentions you there or asks you to post there",
 };
 const OUTBOUND_REFUSALS = {
     ...POST_REFUSALS,
@@ -243,10 +271,20 @@ const OUTBOUND_REFUSALS = {
 };
 export class PostRefusedError extends Error {
     reason;
-    constructor(reason) {
-        super(`Octopus Prime did not post the message: ${POST_REFUSALS[reason] ?? "the backend refused it"} (${reason})`);
+    detail;
+    constructor(reason, detail) {
+        const said = reason === NOT_HOME ? refusalDetail(detail) : undefined;
+        super(`Octopus Prime did not post the message: ${postRefusalWords(reason, said)} (${reason})`);
         this.reason = reason;
+        if (said)
+            this.detail = said;
     }
+}
+function refusalDetail(detail) {
+    if (typeof detail !== "string")
+        return undefined;
+    const line = detail.replace(/[\u0000-\u001f\u007f\s]+/gu, " ").trim().slice(0, 400).replace(/\.$/u, "").trim();
+    return line || undefined;
 }
 const FINAL_REFUSALS = {
     [HELD_FOR_REVIEW]: "it was held for review, so it was not posted",
@@ -260,14 +298,17 @@ const FINAL_REFUSALS = {
     agent_posting_closed: "agents do not post in that conversation, so nothing can be saved in it",
     source_retention_expired: "the thread it answers is past the days Octopus Prime keeps messages, so the reply cannot be saved",
     organization_unavailable: "the organization was closed or archived, so nothing can be saved in it",
+    [NOT_HOME]: "this work started in another conversation, so nothing was posted here. Post it in its home conversation instead, where people see a ✋",
 };
 function finalRefusal(error) {
+    const homeWords = error instanceof PostRefusedError && error.reason === NOT_HOME ? error.detail : undefined;
     const message = error.reason === HELD_FOR_REVIEW
         ? HELD_REPLY_RESULT
-        : `Octopus Prime did not send the message: ${FINAL_REFUSALS[error.reason]}`;
+        : `Octopus Prime did not send the message: ${homeWords ?? FINAL_REFUSALS[error.reason]}`;
     return new PlatformMessageNotDispatchedError(message, { cause: error, retryable: false });
 }
 const isFinalRefusal = (reason) => Object.prototype.hasOwnProperty.call(FINAL_REFUSALS, reason);
+const COUNTED_REFUSAL_CODES = new Set(Object.keys(POST_REFUSALS));
 const sessionStatsSockets = new WeakSet();
 const logBookSockets = new WeakSet();
 const folderSockets = new WeakSet();
@@ -275,7 +316,11 @@ const historySockets = new WeakSet();
 const silenceSockets = new WeakSet();
 const titleSockets = new WeakSet();
 const machineSockets = new WeakSet();
+const silentFailureSockets = new WeakSet();
 const workSockets = new WeakSet();
+const itemSockets = new WeakSet();
+const restartSockets = new WeakSet();
+const appsSockets = new WeakSet();
 const usageSockets = new WeakSet();
 const approvalSockets = new WeakSet();
 const presentationSockets = new WeakSet();
@@ -284,9 +329,15 @@ const mediaSockets = new WeakSet();
 const backupSockets = new WeakSet();
 const announcementSockets = new WeakSet();
 const feedbackSockets = new WeakSet();
+const agentFeedbackOn = new WeakMap();
 const checklistSockets = new WeakSet();
+const helperCardSockets = new WeakSet();
+const claimsSockets = new WeakSet();
 const cortexSockets = new WeakSet();
+const notesLoadSockets = new WeakSet();
+const habitsSockets = new WeakSet();
 const nestSockets = new WeakSet();
+const decisionsSockets = new WeakSet();
 const unavailableSockets = new WeakSet();
 const reactionSockets = new WeakSet();
 const messageChecklistSockets = new WeakSet();
@@ -297,6 +348,7 @@ const REMEMBERED_ANNOUNCEMENTS = 1_000;
 const REMEMBERED_REACTION_ACKS = 1_000;
 const REMEMBERED_UNAVAILABLE = 1_000;
 const REMEMBERED_HELD_NOTICES = 1_000;
+const REMEMBERED_NOTES_CHECKS = 1_000;
 function httpBase(url) {
     return url.replace(/\/+$/, "");
 }
@@ -348,6 +400,7 @@ export function createTransportInboundHandler(options) {
         if (result.kind !== "durable")
             return;
         options.send({ type: "ack", event_id: frame.event_id });
+        options.onAdmitted?.(frame);
     };
 }
 const PIN_MISMATCH_STATUS = "Octopus Prime welcomed a different connector than this account is set up for, so it stays stopped. Run the setup steps again for this account, or check its connector id";
@@ -451,8 +504,22 @@ export function projectFolderOffered(accountId) {
 export function cortexOffered(accountId) {
     return transportFor(accountId).cortexOffered();
 }
+export function habitsOffered(accountId) {
+    return transportFor(accountId).habitsOffered();
+}
+export function countGivenUpDelivery(accountId, queueId) {
+    const id = normalizeAccountId(accountId);
+    const live = sharedValue(LIVE_TRANSPORTS);
+    try {
+        (transports.get(id) ?? live?.get(id))?.countGivenUp(queueId);
+    }
+    catch { }
+}
 export function nestOffered(accountId) {
     return transportFor(accountId).nestOffered();
+}
+export function decisionsOffered(accountId) {
+    return transportFor(accountId).decisionsOffered();
 }
 export function requestFeedback(request, options = {}) {
     return transportFor(options.accountId).requestFeedback(request, options);
@@ -490,6 +557,9 @@ async function directoryCall(options, call) {
 export function feedbackOffered(accountId) {
     return transportFor(accountId).feedbackOffered();
 }
+export function agentFeedbackSettings(accountId) {
+    return transportFor(accountId).agentFeedbackSettings();
+}
 export function requestChannelHistory(request, options = {}) {
     return transportFor(options.accountId).requestChannelHistory(request, options);
 }
@@ -508,11 +578,29 @@ export function requestAgentWork(request, options = {}) {
 export function agentWorkOffered(accountId) {
     return transportFor(accountId).workOffered();
 }
+export function agentItemsOffered(accountId) {
+    return transportFor(accountId).itemsOffered();
+}
+export function requestAgentRestart(request, options = {}) {
+    return transportFor(options.accountId).requestRestartBooking(request, options);
+}
+export function requestApps(request, options = {}) {
+    return transportFor(options.accountId).requestApps(request, options);
+}
+export function appsOffered(accountId) {
+    return transportFor(accountId).appsOffered();
+}
+export function agentRestartsOffered(accountId) {
+    return transportFor(accountId).restartsOffered();
+}
 export function requestApproval(accountId, frame) {
     return transportFor(accountId).requestApproval(frame);
 }
 export function notifyApproval(accountId, frame) {
     transportFor(accountId).notifyApproval(frame);
+}
+export function checkApprovalCall(accountId, frame, waitMs, signal) {
+    return transportFor(accountId).checkCall(frame, waitMs, signal);
 }
 export function presentationOffered(accountId) {
     return transportFor(accountId).presentationOffered();
@@ -522,6 +610,18 @@ export function askOffered(accountId) {
 }
 export function checklistOffered(accountId) {
     return transportFor(accountId).checklistOffered();
+}
+export function helperCardsOffered(accountId) {
+    return transportFor(accountId).helperCardsOffered();
+}
+export function claimsOffered(accountId) {
+    return transportFor(accountId).claimsOffered();
+}
+export function requestClaim(request, options = {}) {
+    return transportFor(options.accountId).requestClaim(request, options);
+}
+export function requestClaimCheck(request, options = {}) {
+    return transportFor(options.accountId).requestClaimCheck(request, options);
 }
 export function messageChecklistOffered(accountId) {
     return transportFor(accountId).messageChecklistOffered();
@@ -538,7 +638,16 @@ export function messageCompareOffered(accountId) {
 export function postCompareCard(params) {
     return transportFor(params.accountId).postCompareCard(params);
 }
-export function postRefusalWords(reason) {
+export function reportSessionHome(sessionKey) {
+    if (typeof sessionKey !== "string")
+        return;
+    const home = homeOfSession(sessionKey);
+    if (home)
+        transportFor(home.accountId).sendSessionHome(home);
+}
+export function postRefusalWords(reason, detail) {
+    if (reason === NOT_HOME && detail)
+        return detail;
     return POST_REFUSALS[reason] ?? "the backend refused it";
 }
 export function sendChecklistFrame(accountId, frame) {
@@ -566,6 +675,7 @@ function outboundFrame(target, body, place, notice, progress, attachments, extra
         event_id: target.eventId,
         channel_id: target.channelId,
         body,
+        ...(target.agentOnly ? { agent_only: true } : {}),
         ...(place ? { reply_id: place.replyId, part: place.part, parts: place.parts } : {}),
         ...(notice ? { notice: TURN_FAILED_NOTICE, cause: notice } : {}),
         ...(progress ? { progress: true } : {}),
@@ -579,7 +689,9 @@ function postFrame(target, body, place, attachments, extras) {
         type: "message.post",
         post_id: target.postId,
         channel_id: target.channelId,
+        ...(target.sessionRef ? { session_ref: target.sessionRef } : {}),
         body,
+        ...(target.agentOnly ? { agent_only: true } : {}),
         ...(place ? { reply_id: place.replyId, part: place.part, parts: place.parts } : {}),
         ...(attachments?.length ? { attachments: [...attachments] } : {}),
         ...(extras?.presentation ? { presentation: extras.presentation } : {}),
@@ -602,7 +714,8 @@ function frameExtras(bodies, extras, frame) {
     return {};
 }
 const LONGEST_ATTACHMENTS = Array.from({ length: MAX_REPLY_FILES }, () => "f".repeat(OUTBOUND_ID_MAX_LENGTH));
-const longestAttachments = (files) => (files === undefined ? undefined : LONGEST_ATTACHMENTS);
+const longestAttachments = (files) => (files === undefined ? undefined
+    : files.length > MAX_REPLY_FILES ? files.map(() => "f".repeat(OUTBOUND_ID_MAX_LENGTH)) : LONGEST_ATTACHMENTS);
 function partsWithoutFiles(bodies, index, text, limits) {
     if (text === undefined)
         return bodies;
@@ -683,10 +796,44 @@ function createAccountTransport(accountId) {
     const activeOutboundRequests = new Map();
     const readinessWaiters = new Set();
     const activeTurns = new Map();
+    const silentFailures = createSilentFailureReporter({
+        version: PLUGIN_VERSION,
+        offered: () => Boolean(ws && negotiated && ws.readyState === WebSocket.OPEN && silentFailureSockets.has(ws)),
+        send: (frame) => {
+            if (!ws || !negotiated || ws.readyState !== WebSocket.OPEN)
+                throw new Error("Connector socket is not active");
+            ws.send(JSON.stringify(frame));
+        },
+    });
+    function handleSilentFailureAnswer(frame, socket) {
+        if (ws !== socket)
+            return true;
+        if (frame.type === SILENT_FAILURES_RESULT_FRAME)
+            silentFailures.result(frame);
+        else
+            silentFailures.rejected();
+        return true;
+    }
+    function countRefusal(error, replyKey, eventId) {
+        try {
+            silentFailures.record({
+                type: failureTypeOf(error.reason, COUNTED_REFUSAL_CODES), replyKey, agentId: eventId ? activeTurns.get(eventId)?.agentId : undefined,
+            });
+        }
+        catch { }
+    }
+    function countGivenUp(queueId) {
+        try {
+            if (typeof queueId === "string" && queueId)
+                silentFailures.record({ type: RETRIES_GIVEN_UP_TYPE, replyKey: queueId });
+        }
+        catch { }
+    }
     const silentTurns = new Map();
     const announcementAcks = new Map();
     const reactionAcks = new Map();
     const unavailableSent = new Set();
+    const notesChecked = new Set();
     const unavailableAgents = new Set();
     const usageMemory = new UsageMemory();
     function start(api, cfg, deps) {
@@ -742,6 +889,9 @@ function createAccountTransport(accountId) {
                     throw new GatewayRestartingError();
                 const working = workingStatus(frame.event_id, generation);
                 const startedAt = Date.now();
+                sendSessionHome({
+                    agentId: frame.agent_id, sessionKey: octopusSessionKey(frame.agent_id, frame.channel_id, accountId), channelId: frame.channel_id,
+                });
                 let failed;
                 let silent = false;
                 const announced = frame.announcement === true;
@@ -759,6 +909,16 @@ function createAccountTransport(accountId) {
                 activeTurns.set(frame.event_id, turn);
                 let completed = false;
                 try {
+                    liveChecklist()?.turnStarted({ accountId, channelId: frame.channel_id, agentId: frame.agent_id });
+                }
+                catch { }
+                try {
+                    if (appsOffered()) {
+                        try {
+                            await waitForApps({ accountId, channelId: frame.channel_id, agentId: frame.agent_id, eventId: frame.event_id }, (request) => requestApps(request), turnLifecycle.abortSignal);
+                        }
+                        catch { }
+                    }
                     await dispatchOctopusInbound({
                         api,
                         accountId,
@@ -782,12 +942,14 @@ function createAccountTransport(accountId) {
                             else
                                 turn.replied = true;
                         },
+                        progressSent: () => turn.lastProgress,
                         machineLoad: () => (loadProtection ? machine.warnFor(frame.agent_id) : undefined),
                         inboundMedia: (current, signal) => framePictures(api, current, signal),
                         checklist: checklistOffered(),
                         guidance: {
                             cards: presentationOffered(), asks: askOffered(), reactions: reactionOffered(),
                             checklistCards: messageChecklistOffered(), compareCards: messageCompareOffered(),
+                            agentFeedback: agentFeedbackSettings() !== undefined,
                         },
                         onFreshStart: () => {
                             try {
@@ -801,6 +963,7 @@ function createAccountTransport(accountId) {
                 finally {
                     if (activeTurns.get(frame.event_id) === turn)
                         activeTurns.delete(frame.event_id);
+                    forgetTurnAttachments({ accountId, channelId: frame.channel_id, eventId: frame.event_id });
                     working.stop();
                     if (announced)
                         sendAnnouncementAck(frame, generation);
@@ -818,6 +981,12 @@ function createAccountTransport(accountId) {
                         messageTurn?.answered();
                     if (completed && !announced && !turn.stopped && !failed && (turn.replied || turn.lastProgress || silent)) {
                         sendAgentAvailable(frame.agent_id, generation);
+                    }
+                    if (completed && !turn.stopped && !failed) {
+                        try {
+                            liveChecklist()?.turnEnded({ accountId, channelId: frame.channel_id, agentId: frame.agent_id });
+                        }
+                        catch { }
                     }
                 }
                 reportSessionStats(frame, generation);
@@ -855,6 +1024,7 @@ function createAccountTransport(accountId) {
             clearTimeout(reconnectTimer);
         reconnectTimer = null;
         stopBackup();
+        silentFailures.close();
         try {
             ws?.close();
         }
@@ -1169,9 +1339,12 @@ function createAccountTransport(accountId) {
                 clearTimeout(silenceTimer);
             silenceTimer = null;
             stopBackup();
+            silentFailures.disconnected();
             ws = null;
             rejectPendingOutbound(new ConnectorSocketClosedError("Connector socket closed before backend receipt"));
             wakeReadinessWaiters();
+            if (refused)
+                forgetIfJoined();
             scheduleReconnect(reason, refused);
         };
         const watchSilence = () => {
@@ -1251,8 +1424,16 @@ function createAccountTransport(accountId) {
                     titleSockets.add(socket);
                 if (welcomeOffers(welcome, MACHINE_STATS_CAPABILITY))
                     machineSockets.add(socket);
+                if (welcomeOffers(welcome, SILENT_FAILURES_CAPABILITY))
+                    silentFailureSockets.add(socket);
                 if (welcomeOffers(welcome, AGENT_WORK_CAPABILITY))
                     workSockets.add(socket);
+                if (welcomeOffers(welcome, AGENT_WORK_CAPABILITY) && welcomeOffers(welcome, AGENT_ITEMS_CAPABILITY))
+                    itemSockets.add(socket);
+                if (welcomeOffers(welcome, AGENT_RESTARTS_CAPABILITY))
+                    restartSockets.add(socket);
+                if (welcomeOffers(welcome, APPS_CAPABILITY))
+                    appsSockets.add(socket);
                 if (welcomeOffers(welcome, AGENT_USAGE_CAPABILITY))
                     usageSockets.add(socket);
                 setApprovalsEnabled(accountId, false);
@@ -1270,12 +1451,27 @@ function createAccountTransport(accountId) {
                     announcementSockets.add(socket);
                 if (welcomeOffers(welcome, FEEDBACK_CAPABILITY))
                     feedbackSockets.add(socket);
+                if (welcomeOffers(welcome, AGENT_FEEDBACK_CAPABILITY)) {
+                    const said = agentFeedbackSettingsOf(welcome.agent_feedback);
+                    if (said)
+                        agentFeedbackOn.set(socket, said);
+                }
                 if (welcomeOffers(welcome, LIVE_CHECKLIST_CAPABILITY))
                     checklistSockets.add(socket);
+                if (welcomeOffers(welcome, LIVE_CHECKLIST_CAPABILITY) && welcomeOffers(welcome, HELPER_CARDS_CAPABILITY))
+                    helperCardSockets.add(socket);
+                if (welcomeOffers(welcome, CLAIMS_CAPABILITY))
+                    claimsSockets.add(socket);
                 if (welcomeOffers(welcome, CORTEX_CAPABILITY))
                     cortexSockets.add(socket);
+                if (welcomeOffers(welcome, CORTEX_CAPABILITY) && welcomeOffers(welcome, NOTES_LOAD_CAPABILITY))
+                    notesLoadSockets.add(socket);
+                if (welcomeOffers(welcome, CORTEX_CAPABILITY) && welcomeOffers(welcome, CORTEX_HABITS_CAPABILITY))
+                    habitsSockets.add(socket);
                 if (welcomeOffers(welcome, NEST_CAPABILITY))
                     nestSockets.add(socket);
+                if (welcomeOffers(welcome, DECISIONS_CAPABILITY))
+                    decisionsSockets.add(socket);
                 if (welcomeOffers(welcome, AGENT_UNAVAILABLE_CAPABILITY))
                     unavailableSockets.add(socket);
                 if (welcomeOffers(welcome, MESSAGE_REACTION_CAPABILITY))
@@ -1339,6 +1535,10 @@ function createAccountTransport(accountId) {
                     void reportCommands();
                     void reportModels();
                 }
+                try {
+                    sendKnownSessionHomes();
+                }
+                catch { }
                 if (checklistSockets.has(socket)) {
                     try {
                         liveChecklist()?.connected(accountId);
@@ -1366,13 +1566,22 @@ function createAccountTransport(accountId) {
                                         ? handleApprovalFrame(frame, socket, sendOnSocket)
                                         : frame.type === ANSWER_FRAME ? handleQuestionAnswer(frame, (agentId) => announcedAgentIds.has(agentId)
                                             && currentAgentAnnouncement().some((agent) => agent.id === agentId))
-                                            : frame.type === BACKUP_RUN_FRAME ? handleBackupRun(socket)
-                                                : frame.type === CHECKLIST_REFRESH_FRAME ? handleChecklistRefresh(frame, socket)
-                                                    : frame.type === CHECKLIST_RECONCILE_FRAME ? handleChecklistReconcile(frame, socket)
-                                                        : frame.type === MODEL_GET_FRAME || frame.type === MODEL_SET_FRAME
-                                                            ? (reportsModels ? modelRequests.handle(frame) : true)
-                                                            : handleOutboundControlFrame(frame)),
+                                            : frame.type === SUMMARY_REQUEST_FRAME ? handleSummaryRequest(frame, (agentId) => announcedAgentIds.has(agentId)
+                                                && currentAgentAnnouncement().some((agent) => agent.id === agentId))
+                                                : frame.type === BACKUP_RUN_FRAME ? handleBackupRun(socket)
+                                                    : frame.type === CHECKLIST_REFRESH_FRAME ? handleChecklistRefresh(frame, socket)
+                                                        : frame.type === CHECKLIST_RECONCILE_FRAME ? handleChecklistReconcile(frame, socket)
+                                                            : frame.type === CHECKLIST_UNPACK_FRAME ? handleChecklistUnpack(frame, socket)
+                                                                : frame.type === AGENT_FEEDBACK_SETTINGS ? handleAgentFeedbackSettings(frame, socket)
+                                                                    : frame.type === UPDATE_NOTICE_FRAME ? handleUpdateNotice(frame, socket)
+                                                                        : frame.type === JOIN_ORG_FRAME || frame.type === LEAVE_ORG_FRAME ? handleOrgFrame(frame, socket, sendOnSocket)
+                                                                            : frame.type === SILENT_FAILURES_RESULT_FRAME || frame.type === SILENT_FAILURES_REJECTED_FRAME
+                                                                                ? handleSilentFailureAnswer(frame, socket)
+                                                                                : frame.type === MODEL_GET_FRAME || frame.type === MODEL_SET_FRAME
+                                                                                    ? (reportsModels ? modelRequests.handle(frame) : true)
+                                                                                    : handleOutboundControlFrame(frame)),
             onOffered: (eventId) => settleSilentTurn(socket, eventId),
+            onAdmitted: (frame) => { void reportNotesLoad(socket, frame, sendOnSocket); },
             onRefused: (refusal) => {
                 try {
                     hostApi?.logger.warn(`${log} ${refusedMessageLine(refusal)}`);
@@ -1560,6 +1769,7 @@ function createAccountTransport(accountId) {
         return accountAgentIds(cfg, accountId).map((id) => ({
             id,
             name: announcedName(resolveAgentIdentity(cfg, id)?.name?.trim() || id),
+            ...(sessionGuardAvailable(cfg, id) ? { capabilities: [SESSION_GUARD_CAPABILITY] } : {}),
         })).sort((a, b) => a.id.localeCompare(b.id));
     }
     async function announceAgents(sendFrame, agents = currentAgentAnnouncement()) {
@@ -1596,6 +1806,25 @@ function createAccountTransport(accountId) {
             }
             catch { }
         }
+    }
+    async function reportNotesLoad(socket, frame, sendFrame) {
+        const eventId = frame.event_id;
+        const agentId = frame.agent_id;
+        if (!notesLoadSockets.has(socket) || frame.cortex === undefined)
+            return;
+        if (typeof eventId !== "string" || !eventId || typeof agentId !== "string" || !agentId)
+            return;
+        if (notesChecked.has(eventId))
+            return;
+        notesChecked.add(eventId);
+        while (notesChecked.size > REMEMBERED_NOTES_CHECKS)
+            notesChecked.delete(notesChecked.values().next().value);
+        try {
+            const state = await notesLoadState(currentAgentConfig(), agentId, frame.cortex);
+            if (state && ws === socket && !stopped)
+                sendFrame(notesLoadFrame(eventId, agentId, state));
+        }
+        catch { }
     }
     function rejectPendingOutbound(error) {
         for (const pending of pendingOutbound.values()) {
@@ -1637,13 +1866,13 @@ function createAccountTransport(accountId) {
             await waitForReadinessChange(Math.min(remaining, OUTBOUND_READY_WAIT_MS), signal);
         }
     }
-    function awaitReply(kind, key) {
+    function awaitReply(kind, key, answerMs = OUTBOUND_RECEIPT_TIMEOUT_MS) {
         let pending;
         const promise = new Promise((resolve, reject) => {
             const timer = setTimeout(() => {
                 pendingOutbound.delete(key);
-                reject(new Error(`Timed out waiting for backend ${kind} receipt`));
-            }, OUTBOUND_RECEIPT_TIMEOUT_MS);
+                reject(new OutboundTimeoutError(`Timed out waiting for backend ${kind} receipt`));
+            }, answerMs);
             pending = { resolve, reject, timer };
         });
         pendingOutbound.set(key, pending);
@@ -1683,7 +1912,7 @@ function createAccountTransport(accountId) {
             catch (error) {
                 throw unwrittenFailure(kind, new Error(error instanceof Error ? error.message : String(error)), lastClose);
             }
-            const reply = awaitReply(kind, key);
+            const reply = awaitReply(kind, key, options.answerMs);
             try {
                 readiness.socket.send(JSON.stringify(frame));
             }
@@ -1696,8 +1925,9 @@ function createAccountTransport(accountId) {
                 return await reply.promise;
             }
             catch (error) {
-                if (!(error instanceof ConnectorSocketClosedError) || writes >= MAX_OUTBOUND_WRITES)
+                if (!(error instanceof ConnectorSocketClosedError) || writes >= Math.min(options.writes ?? MAX_OUTBOUND_WRITES, MAX_OUTBOUND_WRITES)) {
                     throw error;
+                }
                 lastClose = error;
             }
         }
@@ -1715,6 +1945,12 @@ function createAccountTransport(accountId) {
         return true;
     }
     function handleOutboundControlFrame(frame) {
+        if (frame.type === APPROVAL_CHECK_RESULT) {
+            const requestId = typeof frame.request_id === "string" ? frame.request_id : "";
+            if (!requestId)
+                return false;
+            return settlePending(outboundKey("ask", requestId), { status: "approval_check", frame });
+        }
         if (frame.type === APPROVAL_RESULT || frame.type === APPROVAL_REJECTED) {
             const requestId = typeof frame.request_id === "string" ? frame.request_id : "";
             if (!requestId)
@@ -1727,18 +1963,41 @@ function createAccountTransport(accountId) {
                 return false;
             return settlePending(outboundKey("checklist", requestId), { status: "message_checklist", frame });
         }
+        if (frame.type === RESTART_RESULT) {
+            const requestId = typeof frame.request_id === "string" ? frame.request_id : "";
+            if (!requestId)
+                return false;
+            return settlePending(outboundKey("restart", requestId), { status: "agent_restart", frame });
+        }
+        if (frame.type === APPS_RESULT || frame.type === APPS_REJECTED) {
+            const requestId = typeof frame.request_id === "string" ? frame.request_id : "";
+            if (!requestId)
+                return false;
+            return settlePending(outboundKey("apps", requestId), { status: "apps", frame });
+        }
         if (frame.type === "message.post.receipt" || frame.type === "message.post.refused") {
             const postId = typeof frame.post_id === "string" ? frame.post_id : "";
             if (!postId)
                 return false;
             if (frame.type === "message.post.refused") {
                 const reason = typeof frame.reason === "string" ? frame.reason : "refused";
-                return settlePending(outboundKey("post", postId), new PostRefusedError(reason));
+                return settlePending(outboundKey("post", postId), new PostRefusedError(reason, typeof frame.detail === "string" ? frame.detail : undefined));
             }
             const messageId = typeof frame.message_id === "string" ? frame.message_id : "";
             if (!messageId)
                 throw new Error("Backend post receipt omitted message identity");
             return settlePending(outboundKey("post", postId), { status: "sent", messageId });
+        }
+        if (frame.type === CLAIM_TAKEN_FRAME || frame.type === CLAIM_HELD_FRAME || frame.type === CLAIM_OUTSIDE_FRAME
+            || frame.type === PROMISE_REFUSED_FRAME) {
+            const clientId = typeof frame.client_id === "string" ? frame.client_id : "";
+            if (clientId)
+                return settlePending(outboundKey("claim", clientId), { status: "claim", frame });
+            if (frame.type !== CLAIM_OUTSIDE_FRAME)
+                return false;
+        }
+        if (frame.type === CLAIM_STATUS_FRAME || frame.type === CLAIM_OUTSIDE_FRAME) {
+            return settlePending(outboundKey("check", CLAIM_CHECK_KEY), { status: "claim", frame });
         }
         const outboundId = typeof frame.outbound_id === "string" ? frame.outbound_id : "";
         if (!outboundId)
@@ -1855,7 +2114,7 @@ function createAccountTransport(accountId) {
             const named = index === bodies.length - 1 ? files : undefined;
             const extras = frameExtras(bodies, offered, (body, candidate) => postFrame(params, body, undefined, longestAttachments(params.attachments), candidate));
             try {
-                const result = await requestOutbound("post", postId, postFrame({ postId, channelId: params.channelId }, bodies[index], place, named, extras), { signal: params.signal, assertHandoff: params.assertHandoff });
+                const result = await requestOutbound("post", postId, postFrame({ postId, channelId: params.channelId, sessionRef: params.sessionRef, agentOnly: params.agentOnly }, bodies[index], place, named, extras), { signal: params.signal, assertHandoff: params.assertHandoff });
                 if (result.status !== "sent")
                     throw new Error("Backend did not accept the post");
                 messageIds.push(result.messageId);
@@ -1879,6 +2138,7 @@ function createAccountTransport(accountId) {
                     if (error.reason === HELD_FOR_REVIEW) {
                         sendHeldNotice({ key: `post|${params.postId}`, outboundId: params.postId, channelId: params.channelId });
                     }
+                    countRefusal(error, `post|${params.postId}`);
                     const ended = finalRefusal(error);
                     hostApi?.logger.warn(`${log} ${ended.message}`);
                     throw ended;
@@ -1916,6 +2176,7 @@ function createAccountTransport(accountId) {
                     outboundId: replyPartOutboundId(params.outboundId, index),
                     eventId: params.eventId,
                     channelId: params.channelId,
+                    ...(params.agentOnly ? { agentOnly: true } : {}),
                     body: bodies[index],
                     place: bodies.length > 1 ? { replyId: params.outboundId, part: index + 1, parts: bodies.length } : undefined,
                     ...(named ? { attachments: [...named] } : {}),
@@ -1948,6 +2209,7 @@ function createAccountTransport(accountId) {
                         if (turn && !progress)
                             turn.held = true;
                     }
+                    countRefusal(error, `reply|${params.outboundId}`, params.eventId);
                     const ended = finalRefusal(error);
                     hostApi?.logger.warn(`${log} ${ended.message}`);
                     throw ended;
@@ -2088,7 +2350,8 @@ function createAccountTransport(accountId) {
         });
         if (result.status === "log_book" || result.status === "audit" || result.status === "channel_history"
             || result.status === "session_title" || result.status === "agent_work" || result.status === "approval"
-            || result.status === "message_checklist") {
+            || result.status === "message_checklist" || result.status === "claim" || result.status === "agent_restart"
+            || result.status === "approval_check" || result.status === "apps") {
             throw new Error("Backend returned an invalid outbound status receipt");
         }
         return result;
@@ -2137,11 +2400,20 @@ function createAccountTransport(accountId) {
     function feedbackOffered() {
         return Boolean(ws && negotiated && feedbackSockets.has(ws));
     }
+    function agentFeedbackSettings() {
+        return ws && negotiated ? agentFeedbackOn.get(ws) : undefined;
+    }
     function cortexOffered() {
         return Boolean(ws && negotiated && cortexSockets.has(ws));
     }
+    function habitsOffered() {
+        return Boolean(ws && negotiated && habitsSockets.has(ws));
+    }
     function nestOffered() {
         return Boolean(ws && negotiated && nestSockets.has(ws));
+    }
+    function decisionsOffered() {
+        return Boolean(ws && negotiated && decisionsSockets.has(ws));
     }
     function presentationOffered() {
         return Boolean(ws && negotiated && presentationSockets.has(ws));
@@ -2247,6 +2519,9 @@ function createAccountTransport(accountId) {
     function workOffered() {
         return Boolean(ws && negotiated && workSockets.has(ws));
     }
+    function itemsOffered() {
+        return Boolean(ws && negotiated && itemSockets.has(ws));
+    }
     async function requestAgentWork(request, options = {}) {
         const outboundId = randomUUID();
         const result = await requestOutbound("work", outboundId, { ...request, outbound_id: outboundId }, {
@@ -2256,11 +2531,82 @@ function createAccountTransport(accountId) {
                 if (!workSockets.has(socket)) {
                     throw new Error("This Octopus Prime server does not offer tasks, calendar events and projects");
                 }
+                if (usesItems(request) && !itemSockets.has(socket)) {
+                    throw new Error("This Octopus Prime server does not offer ask cards and quiet tasks yet");
+                }
             },
         });
         if (result.status !== "agent_work")
             throw new Error("Backend did not answer the request");
         return result.frame;
+    }
+    function restartsOffered() {
+        return Boolean(ws && negotiated && restartSockets.has(ws));
+    }
+    async function requestRestartBooking(request, options = {}) {
+        const requestId = randomUUID();
+        let result;
+        try {
+            result = await requestOutbound("restart", requestId, { ...request, request_id: requestId }, {
+                signal: options.signal,
+                assertHandoff: options.assertHandoff,
+                assertSocket: (socket) => {
+                    if (!restartSockets.has(socket))
+                        throw new Error("This Octopus Prime server does not take agents' restart bookings");
+                },
+                writes: 1,
+            });
+        }
+        catch (error) {
+            if (error instanceof OutboundTimeoutError || error instanceof ConnectorSocketClosedError)
+                throw new RestartUnansweredError();
+            throw error;
+        }
+        if (result.status !== "agent_restart")
+            throw new Error("Backend did not answer the restart booking");
+        return result.frame;
+    }
+    function appsOffered() {
+        return Boolean(ws && negotiated && appsSockets.has(ws));
+    }
+    async function requestApps(request, options = {}) {
+        const requestId = randomUUID();
+        const started = Date.now();
+        let outcome = "not_sent";
+        try {
+            let result;
+            try {
+                result = await requestOutbound("apps", requestId, { ...request, request_id: requestId }, {
+                    signal: options.signal,
+                    assertHandoff: options.assertHandoff,
+                    assertSocket: (socket) => {
+                        if (!appsSockets.has(socket))
+                            throw new Error("This Octopus Prime server does not offer apps");
+                    },
+                    writes: 1,
+                    answerMs: APPS_ANSWER_WAIT_MS,
+                });
+            }
+            catch (error) {
+                if (error instanceof OutboundTimeoutError || error instanceof ConnectorSocketClosedError) {
+                    outcome = "unanswered";
+                    throw new AppsUnansweredError();
+                }
+                throw error;
+            }
+            if (result.status !== "apps") {
+                outcome = "unanswered";
+                throw new AppsUnansweredError();
+            }
+            outcome = appsOutcome(request, result.frame);
+            return result.frame;
+        }
+        finally {
+            try {
+                hostApi?.logger.info?.(`${log} ${appsLogLine(request, outcome, Date.now() - started)}`);
+            }
+            catch { }
+        }
     }
     async function requestFolder(request, options = {}) {
         const body = folderBody(request);
@@ -2271,8 +2617,12 @@ function createAccountTransport(accountId) {
             throw new Error("This Octopus Prime server does not offer the project folder");
         if (isCortexFrame(request.type) && !cortexSockets.has(readiness.socket))
             throw new Error(CORTEX_UNAVAILABLE);
+        if (isHabitsFrame(request.type) && !habitsSockets.has(readiness.socket))
+            throw new Error(HABITS_UNAVAILABLE);
         if (isNestFrame(request.type) && !nestSockets.has(readiness.socket))
             throw new Error(NEST_UNAVAILABLE);
+        if (isDecisionsFrame(request.type) && !decisionsSockets.has(readiness.socket))
+            throw new Error(DECISIONS_UNAVAILABLE);
         const timeout = AbortSignal.timeout(FOLDER_REQUEST_TIMEOUT_MS);
         let response;
         try {
@@ -2302,17 +2652,20 @@ function createAccountTransport(accountId) {
         if (frame.type === FOLDER_REJECTED) {
             throw new FolderRefusedError(typeof frame.reason === "string" ? frame.reason : "rejected", frame);
         }
-        if (frame.type !== FOLDER_RESULT)
+        const answered = frame.type === FOLDER_RESULT || (request.type === CORTEX_HABITS_FRAME && frame.type === CORTEX_HABITS_RESULT);
+        if (!answered)
             throw new Error("Backend did not answer the project folder request");
         return frame;
     }
     async function requestFeedback(request, options = {}) {
+        const stream = "stream" in request && request.stream === true;
         const body = JSON.stringify(request);
         const readiness = await awaitOutboundReadiness(options.signal);
         assertCurrentOutboundReadiness(readiness);
         options.assertHandoff?.();
-        if (!feedbackSockets.has(readiness.socket))
-            throw new FeedbackRefusedError("unavailable");
+        if (stream ? !agentFeedbackOn.has(readiness.socket) : !feedbackSockets.has(readiness.socket)) {
+            throw new FeedbackRefusedError(stream ? "stream_off" : "unavailable");
+        }
         const timeout = AbortSignal.timeout(FEEDBACK_REQUEST_TIMEOUT_MS);
         let response;
         try {
@@ -2325,6 +2678,8 @@ function createAccountTransport(accountId) {
             });
         }
         catch {
+            if (stream)
+                throw new Error("The Octopus Prime server did not answer, so the feedback may not have arrived. It is not sent again on its own.");
             throw new Error("The Octopus Prime server did not answer, so the bug report may not have arrived. It is not sent "
                 + "again on its own: ask the person before sending it again.");
         }
@@ -2340,13 +2695,15 @@ function createAccountTransport(accountId) {
             throw new FeedbackRefusedError("unavailable");
         if (response.status === 429)
             throw new Error("Too many requests to Octopus Prime just now; wait a moment and try again");
+        const what = stream ? "the feedback" : "the bug report";
         if (!response.ok)
-            throw new Error(`The Octopus Prime server refused the bug report (${response.status}). It is not sent again on its own.`);
+            throw new Error(`The Octopus Prime server refused ${what} (${response.status}). It is not sent again on its own.`);
         if (frame.type === FEEDBACK_REJECTED) {
-            throw new FeedbackRefusedError(typeof frame.reason === "string" ? frame.reason : "rejected");
+            throw new FeedbackRefusedError(typeof frame.reason === "string" ? frame.reason : "rejected", frame);
         }
-        if (frame.type !== FEEDBACK_RESULT || frame.sent !== true)
-            throw new Error("Backend did not answer the bug report");
+        const stored = stream ? frame.status === "stored" : frame.sent === true;
+        if (frame.type !== FEEDBACK_RESULT || !stored)
+            throw new Error(`Backend did not answer ${what}`);
         return frame;
     }
     async function requestHelp(page, options = {}) {
@@ -2685,6 +3042,28 @@ function createAccountTransport(accountId) {
         }
         return true;
     }
+    function handleSummaryRequest(raw, allowed) {
+        const request = parseSummaryRequest(raw);
+        if (!request || !hostApi || forceStopped || !allowed(request.agentId))
+            return true;
+        const api = hostApi;
+        const session = projectSessionOf(accountId, request.agentId, request.projectId);
+        const gateway = api.runtime
+            ?.gateway;
+        if (!session || typeof gateway?.request !== "function") {
+            api.logger.warn(`${log} a summary request was not taken: ${session ? "this Gateway can't start the turn" : "no session of the agent in the project"}`);
+            return true;
+        }
+        rememberSummaryRequest(accountId, request);
+        const sessionKey = octopusSessionKey(session.agentId, session.channelId, accountId);
+        void gateway.request("chat.send", {
+            sessionKey, agentId: session.agentId, message: summaryTurnMessage(request),
+            idempotencyKey: `octopus-summary-${request.requestId}`, deliver: false,
+        }).catch((error) => {
+            api.logger.warn(`${log} a summary request's turn did not start: ${error instanceof Error ? error.message : String(error)}`);
+        });
+        return true;
+    }
     function handleMessageReaction(raw, allowed) {
         const frame = parseMessageReaction(raw);
         if (!frame || !hostApi || !allowed(frame.agent_id))
@@ -2704,6 +3083,7 @@ function createAccountTransport(accountId) {
             return true;
         if (frame.type === APPROVALS_CONFIG) {
             setApprovalsEnabled(accountId, configEnabled(frame));
+            setApprovalChecks(accountId, frame);
             return true;
         }
         void decideApproval(frame, accountId, {
@@ -2736,8 +3116,45 @@ function createAccountTransport(accountId) {
     function checklistOffered() {
         return Boolean(ws && negotiated && checklistSockets.has(ws));
     }
+    function helperCardsOffered() {
+        return Boolean(ws && negotiated && helperCardSockets.has(ws));
+    }
+    function handleChecklistUnpack(frame, socket) {
+        if (!helperCardSockets.has(socket) || ws !== socket || forceStopped)
+            return true;
+        try {
+            liveChecklist()?.unpack(accountId, frame);
+        }
+        catch { }
+        return true;
+    }
     function reactionOffered() {
         return Boolean(ws && negotiated && reactionSockets.has(ws));
+    }
+    const homesSent = new WeakMap();
+    function sendSessionHome(home) {
+        const socket = ws;
+        if (stopped || !negotiated || !socket || socket.readyState !== WebSocket.OPEN)
+            return false;
+        const frame = sessionHomeFrame(home.agentId, home.sessionKey, home.channelId);
+        let sent = homesSent.get(socket);
+        if (!sent)
+            homesSent.set(socket, sent = new Set());
+        if (sent.has(frame.session_ref))
+            return true;
+        try {
+            socket.send(JSON.stringify(frame));
+            sent.add(frame.session_ref);
+            return true;
+        }
+        catch {
+            return false;
+        }
+    }
+    function sendKnownSessionHomes() {
+        for (const home of sessionHomes(accountId))
+            if (!sendSessionHome(home))
+                return;
     }
     function sendChecklist(frame) {
         const socket = ws;
@@ -2769,6 +3186,78 @@ function createAccountTransport(accountId) {
         catch { }
         return true;
     }
+    const updateNoticeLog = createUpdateNoticeLog();
+    function handleUpdateNotice(frame, socket) {
+        if (ws !== socket)
+            return true;
+        try {
+            const line = updateNoticeLog(frame);
+            if (line)
+                hostApi?.logger.warn(`${log} ${line}`);
+        }
+        catch { }
+        return true;
+    }
+    function orgFrameDependencies() {
+        return {
+            accountId,
+            config: () => currentAgentConfig(),
+            writeConfig: async (mutate) => {
+                if (!hostApi)
+                    throw new Error("Octopus Prime host runtime is unavailable");
+                await hostApi.runtime.config.mutateConfigFile({ afterWrite: { mode: "auto" }, mutate });
+            },
+            guarded: (cfg, agentId) => sessionGuardAvailable(cfg, agentId),
+        };
+    }
+    function handleOrgFrame(frame, socket, sendFrame) {
+        if (ws !== socket)
+            return true;
+        const joining = frame.type === JOIN_ORG_FRAME;
+        void loadSessionGuard().then(() => (joining ? answerJoinOrg : answerLeaveOrg)(frame, orgFrameDependencies())).then((answer) => {
+            if (!answer)
+                return;
+            if (ws === socket && !stopped)
+                sendFrame(answer);
+            const outcome = answer.ok === true ? "done" : `refused (${String(answer.code)})`;
+            try {
+                hostApi?.logger.info(`${log} ${joining ? "adding an agent to another organization" : "leaving an organization"}: ${outcome}`);
+            }
+            catch { }
+        }, () => undefined);
+        return true;
+    }
+    let forgettingRefused = false;
+    function forgetIfJoined() {
+        if (forgettingRefused)
+            return;
+        try {
+            if (!isJoinedAccount(currentAgentConfig(), accountId))
+                return;
+        }
+        catch {
+            return;
+        }
+        forgettingRefused = true;
+        void forgetRefusedAccount(accountId, orgFrameDependencies()).then((forgotten) => {
+            forgettingRefused = forgotten;
+            try {
+                if (forgotten)
+                    hostApi?.logger.info(`${log} removed: Octopus Prime no longer accepts this organization's connection`);
+            }
+            catch { }
+        });
+    }
+    function handleAgentFeedbackSettings(frame, socket) {
+        if (ws !== socket)
+            return true;
+        const said = agentFeedbackSettingsOf(frame);
+        if (said)
+            agentFeedbackOn.set(socket, said);
+        else
+            agentFeedbackOn.delete(socket);
+        return true;
+    }
     function messageChecklistOffered() {
         return Boolean(ws && negotiated && messageChecklistSockets.has(ws));
     }
@@ -2779,7 +3268,7 @@ function createAccountTransport(accountId) {
     }
     async function postChecklistCard(params) {
         const postId = randomUUID();
-        const result = await requestOutbound("post", postId, postFrame({ postId, channelId: params.channelId }, params.body, undefined, undefined, { presentation: params.presentation }), { signal: params.signal, assertHandoff: params.assertHandoff, assertSocket: assertMessageChecklistSocket });
+        const result = await requestOutbound("post", postId, postFrame({ postId, channelId: params.channelId, sessionRef: params.sessionRef }, params.body, undefined, undefined, { presentation: params.presentation }), { signal: params.signal, assertHandoff: params.assertHandoff, assertSocket: assertMessageChecklistSocket });
         if (result.status !== "sent")
             throw new Error("Backend did not accept the checklist card");
         return result.messageId;
@@ -2793,6 +3282,35 @@ function createAccountTransport(accountId) {
             throw new Error("Backend did not answer the checklist card's done mark");
         return result.frame;
     }
+    function claimsOffered() {
+        return Boolean(ws && negotiated && claimsSockets.has(ws));
+    }
+    function assertClaimsSocket(socket) {
+        if (!claimsSockets.has(socket))
+            throw new Error("This Octopus Prime server does not offer claims");
+    }
+    async function requestClaim(request, options = {}) {
+        const result = await requestOutbound("claim", request.client_id, { type: CLAIM_TAKE_FRAME, ...request }, {
+            signal: options.signal, assertHandoff: options.assertHandoff, assertSocket: assertClaimsSocket,
+        });
+        if (result.status !== "claim")
+            throw new Error("Backend did not answer the claim");
+        return result.frame;
+    }
+    let claimChecks = Promise.resolve();
+    function requestClaimCheck(request, options = {}) {
+        const run = async () => {
+            const result = await writeOutboundFrame("check", outboundKey("check", CLAIM_CHECK_KEY), { type: CLAIM_CHECK_FRAME, ...request }, {
+                signal: options.signal, assertHandoff: options.assertHandoff, assertSocket: assertClaimsSocket,
+            });
+            if (result.status !== "claim")
+                throw new Error("Backend did not answer the claims check");
+            return result.frame;
+        };
+        const answer = claimChecks.then(run, run);
+        claimChecks = answer.catch(() => undefined);
+        return answer;
+    }
     function messageCompareOffered() {
         return Boolean(ws && negotiated && messageCompareSockets.has(ws));
     }
@@ -2803,7 +3321,7 @@ function createAccountTransport(accountId) {
     }
     async function postCompareCard(params) {
         const postId = randomUUID();
-        const result = await requestOutbound("post", postId, postFrame({ postId, channelId: params.channelId }, params.body, undefined, undefined, { presentation: params.presentation }), { signal: params.signal, assertHandoff: params.assertHandoff, assertSocket: assertMessageCompareSocket });
+        const result = await requestOutbound("post", postId, postFrame({ postId, channelId: params.channelId, sessionRef: params.sessionRef }, params.body, undefined, undefined, { presentation: params.presentation }), { signal: params.signal, assertHandoff: params.assertHandoff, assertSocket: assertMessageCompareSocket });
         if (result.status !== "sent")
             throw new Error("Backend did not accept the compare card");
         return result.messageId;
@@ -2816,6 +3334,37 @@ function createAccountTransport(accountId) {
             socket.send(JSON.stringify(frame));
         }
         catch { }
+    }
+    function checkCall(frame, waitMs, signal) {
+        const socket = ws;
+        const requestId = typeof frame.request_id === "string" ? frame.request_id : "";
+        if (stopped || !negotiated || !socket || socket.readyState !== WebSocket.OPEN || !approvalSockets.has(socket)
+            || !requestId || signal?.aborted)
+            return Promise.resolve(undefined);
+        const key = outboundKey("ask", requestId);
+        return new Promise((resolve) => {
+            const finish = (value) => {
+                clearTimeout(pending.timer);
+                if (pendingOutbound.get(key) === pending)
+                    pendingOutbound.delete(key);
+                signal?.removeEventListener("abort", cancel);
+                resolve(value);
+            };
+            const cancel = () => finish(undefined);
+            const pending = {
+                resolve: (result) => finish(result.status === "approval_check" ? result.frame : undefined),
+                reject: cancel,
+                timer: setTimeout(cancel, waitMs),
+            };
+            pendingOutbound.set(key, pending);
+            signal?.addEventListener("abort", cancel, { once: true });
+            try {
+                socket.send(JSON.stringify(frame));
+            }
+            catch {
+                cancel();
+            }
+        });
     }
     function backupOffered() {
         return Boolean(ws && negotiated && backupSockets.has(ws));
@@ -2860,10 +3409,11 @@ function createAccountTransport(accountId) {
     return {
         requestBackup, backupOffered,
         start, stop, status, sendOutboundReply, sendAgentPost, uploadReplyFiles, reconcileOutboundReply, sendReaction,
-        requestLogBook, logBookOffered, requestAudit, requestFolder, folderOffered, cortexOffered, nestOffered, requestFeedback, feedbackOffered, requestHelp, directoryCall, requestChannelHistory, historyOffered,
-        requestSessionTitle, titleOffered, presentationOffered, askOffered, watchQuestion, requestAgentWork, workOffered, handleGatewayReset, requestApproval, notifyApproval,
-        checklistOffered, sendChecklist, messageChecklistOffered, postChecklistCard, requestChecklistDone,
-        messageCompareOffered, postCompareCard,
+        requestLogBook, logBookOffered, requestAudit, requestFolder, folderOffered, cortexOffered, habitsOffered, nestOffered, decisionsOffered, requestFeedback, feedbackOffered, agentFeedbackSettings, requestHelp, directoryCall, requestChannelHistory, historyOffered,
+        requestSessionTitle, titleOffered, presentationOffered, askOffered, watchQuestion, requestAgentWork, workOffered, itemsOffered, handleGatewayReset, requestApproval, notifyApproval,
+        checkCall, restartsOffered, requestRestartBooking, appsOffered, requestApps,
+        checklistOffered, helperCardsOffered, sendChecklist, messageChecklistOffered, postChecklistCard, requestChecklistDone,
+        messageCompareOffered, postCompareCard, sendSessionHome, claimsOffered, requestClaim, requestClaimCheck, countGivenUp,
         pendingCount: () => pendingOutbound.size,
         runningTurns: () => activeTurns.size,
         drainSessions,

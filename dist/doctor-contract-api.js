@@ -2,7 +2,8 @@ export const PLUGIN_ID = "octopus-prime";
 export const PLUGIN_TOOLS = [
     "octopus_log_book", "octopus_audit", "octopus_folder", "octopus_channel_history", "octopus_session_title",
     "octopus_tasks", "octopus_calendar", "octopus_projects", "octopus_backup", "octopus_feedback", "octopus_help",
-    "octopus_channels", "octopus_checklist", "octopus_compare",
+    "octopus_channels", "octopus_checklist", "octopus_compare", "octopus_helper_card", "octopus_promise_card",
+    "octopus_gateway_restart", "octopus_apps",
 ];
 const MANIFEST_PROFILES = new Set(["coding", "messaging"]);
 const record = (value) => value !== null && typeof value === "object" && !Array.isArray(value) ? value : undefined;

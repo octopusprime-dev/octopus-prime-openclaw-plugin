@@ -1,6 +1,7 @@
 import { conversationSessionFor } from "./channel-history.js";
 import { COMPARE_PARAMETERS, COMPARE_TOOL, COMPARE_TOOL_DESCRIPTION, compareSend, refusedToolResult, sentToolResult, } from "./compare-card.js";
 import { conversationOf, sessionForContext, traceToolFactory } from "./session-bindings.js";
+import { sessionRef } from "./session-home.js";
 import { messageCompareOffered, postCompareCard, PostRefusedError, postRefusalWords } from "./transport.js";
 const agentKey = (id) => id.trim().toLowerCase();
 export function createCompareTool(ctx) {
@@ -23,12 +24,13 @@ export function createCompareTool(ctx) {
                 const messageId = await postCompareCard({
                     accountId: session.accountId, signal, assertHandoff: ctx.assertInvocationCurrent,
                     channelId: session.channelId, body: checked.body, presentation: checked.card,
+                    ...(ctx.sessionKey ? { sessionRef: sessionRef(ctx.sessionKey) } : {}),
                 });
                 return sentToolResult(messageId, checked.options);
             }
             catch (error) {
                 if (error instanceof PostRefusedError) {
-                    return refusedToolResult(`Octopus Prime did not post the card: ${postRefusalWords(error.reason)}.`);
+                    return refusedToolResult(`Octopus Prime did not post the card: ${postRefusalWords(error.reason, error.detail)}.`);
                 }
                 throw error;
             }

@@ -173,6 +173,8 @@ function conversationLabel(conversation) {
     const name = conversation.name === undefined ? "" : oneLine(conversation.name);
     if (conversation.kind === "dm")
         return "this direct message";
+    if (conversation.kind === "group_chat")
+        return "this group chat";
     if (conversation.kind === "channel" && name)
         return `#${name}`;
     return name ? `the conversation ${JSON.stringify(name)}` : "this conversation";

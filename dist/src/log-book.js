@@ -3,17 +3,21 @@ import { HELPER_SENTENCE, PROJECT_MAX_CHARS, refusedProject } from "./project-fo
 import { sharedMap } from "./shared-state.js";
 export const LOG_BOOK_TOOL = "octopus_log_book";
 export const LOG_BOOK_FILES = ["CONTEXT.md", "MILESTONES.md"];
-export const ENTRY_MAX_CHARS = 4_000;
+export const ENTRY_MAX_CHARS = 1_500;
+export const SUMMARY_MAX_CHARS = 2_500;
 export const AGENT_TO_AGENT_INSTRUCTION = "To ask another agent for work in this project, @mention its full name: it "
     + "wakes in #Agent To Agent, and elsewhere if a person posted there within the hour (max 3 agent wakes in a row).";
-const LOG_ENTRY_INSTRUCTION = "If this turn moved the project forward (work done, decision, blocker, handoff), add a "
-    + `short ${LOG_BOOK_TOOL} entry, and one to MILESTONES.md for anything done or blocked.`;
+const LOG_ENTRY_INSTRUCTION = `If the project moved, log it in ${LOG_BOOK_TOOL}: `
+    + "Done:/Decided:/Blocked:/Handoff:/Note: headline, ≤5 short lines, no status snapshots; MILESTONES.md too if done "
+    + "or blocked. Search the Project Log and Drive before asking a person or saying something isn't done.";
 export const LOG_INSTRUCTION = `${LOG_ENTRY_INSTRUCTION} ${AGENT_TO_AGENT_INSTRUCTION}`;
 export const NO_AGENT_TO_AGENT_INSTRUCTION = "No Agent To Agent channel: to ask another agent, @mention its full name "
-    + "where a person posted within the hour (max 3 agent wakes in a row), or tell the person in Strategize or your DM.";
+    + "where a person posted within the hour (max 3 agent wakes in a row), or tell the person in General or your DM.";
 export const LOG_INSTRUCTION_NO_AGENT_TO_AGENT = `${LOG_ENTRY_INSTRUCTION} ${NO_AGENT_TO_AGENT_INSTRUCTION}`;
 export const READ_FRAME = "log_book.read";
 export const APPEND_FRAME = "log_book.append";
+export const SET_SUMMARY_FRAME = "log_book.set_summary";
+export const SUMMARY_REQUEST_FRAME = "log_book.summary_request";
 const CHANNEL = "octopus-prime";
 const projectSessions = sharedMap("projectSessions");
 const PROJECT_SESSIONS_MAX = 1_000;
@@ -65,21 +69,26 @@ export function withLogBookContext(body, context) {
     ].join("\n");
 }
 export function logBookAnswer(frame) {
-    const { file, project_id: projectId, project_name: projectName, text, trimmed, chars } = frame;
+    const { file, project_id: projectId, project_name: projectName, text, trimmed, chars, version } = frame;
     if (!LOG_BOOK_FILES.includes(file) || typeof projectId !== "string" || typeof projectName !== "string"
         || typeof text !== "string" || typeof trimmed !== "boolean" || typeof chars !== "number") {
         throw new Error("Backend sent a log book answer that could not be read");
     }
-    return { file: file, projectId, projectName, text, trimmed, chars };
+    const versioned = typeof version === "number" && Number.isSafeInteger(version) && version >= 1;
+    return { file: file, projectId, projectName, text, trimmed, chars, ...(versioned ? { version } : {}) };
 }
 export const LOG_BOOK_TOOL_DESCRIPTION = [
-    "Read or add to this Octopus Prime project's log book. The Project Log keeps CONTEXT.md, a running summary",
-    "and log kept across sessions, and MILESTONES.md, its milestones and progress. action \"read\" returns a file (a",
-    "long one shortened, with a note).",
-    "action \"add_entry\" adds an entry at the end of a file, dated and signed with your name. To fix or remove earlier",
-    "text (an outdated or wrong entry, a milestone now done or blocked), edit the file in place with octopus_folder,",
-    "from the version you read there; every change is kept as a version people can restore. Add an entry when you",
-    "finish a step, take or learn a decision, or leave an open question that a later session should know.",
+    "Use whenever a decision is made, work is done or blocked, or work is handed off: add an entry to this Octopus",
+    "Prime project's log book in the same turn, and read it before you give a status. The Project Log keeps CONTEXT.md",
+    "(summary and log) and MILESTONES.md (milestones). read: a file, a long one shortened with a note.",
+    "add_entry: adds an entry, dated and signed. First line: Done:, Decided:, Blocked:, Handoff: or Note: and a",
+    "headline (at most 120 characters, never just a time); then at most 5 short lines, 1,500 characters in all (longer",
+    "is refused). Details go in a file (the relevant document or Project Log › Notes/), linked. Status snapshots (load,",
+    "spend, queue counts, still running) go in the progress card or the channel. Before asking a person, or saying",
+    "something isn't decided, done or built, search the Project Log and Drive. set_summary: when the server asks,",
+    "rewrite CONTEXT.md's Summary in at most 2,500 characters, the five sections it names, each line ending with its",
+    "source; the server keeps the archive line. To fix or remove earlier text, edit the file in place with",
+    "octopus_folder, from the version you read there; every change is kept as a version.",
     HELPER_SENTENCE,
 ].join(" ");
 export const LOG_BOOK_PARAMETERS = {
@@ -87,7 +96,7 @@ export const LOG_BOOK_PARAMETERS = {
     properties: {
         action: {
             type: "string",
-            enum: ["read", "add_entry"],
+            enum: ["read", "add_entry", "set_summary"],
         },
         project: {
             type: "string",
@@ -100,13 +109,23 @@ export const LOG_BOOK_PARAMETERS = {
         },
         entry: {
             type: "string",
-            description: `For add_entry: the entry's text in Markdown, up to ${ENTRY_MAX_CHARS.toLocaleString("en-US")} `
-                + "characters. The date, the time and your name are added; start with no heading.",
+            description: "For add_entry: Markdown, no heading; the date, the time and your name are added.",
+        },
+        summary: {
+            type: "string",
+            description: "For set_summary: the Summary's new words, no heading.",
         },
     },
     required: ["action"],
     additionalProperties: false,
 };
+export const ENTRY_TOO_LONG = `Entries are at most ${ENTRY_MAX_CHARS.toLocaleString("en-US")} characters. Put the `
+    + "details in a file (for example Project Log › Notes/) and link it from a short entry.";
+export const ENTRY_NEEDS_HEADLINE = "Start the entry with a headline: Done:, Decided:, Blocked:, Handoff: or Note:, "
+    + "then what happened.";
+export const SUMMARY_TOO_LONG = `The summary is at most ${SUMMARY_MAX_CHARS.toLocaleString("en-US")} characters. `
+    + "Shorten it and save again.";
+export const SUMMARY_CHANGED = "The log changed since you read it. Read it again, then save the summary.";
 export function logBookRequest(session, params) {
     const args = (params && typeof params === "object" ? params : {});
     const file = args.file === undefined ? "CONTEXT.md" : args.file;
@@ -124,26 +143,129 @@ export function logBookRequest(session, params) {
     const target = { ...place, agent_id: session.agentId, file: file };
     if (args.action === "read")
         return { type: READ_FRAME, ...target };
+    if (args.action === "set_summary") {
+        if (file !== "CONTEXT.md")
+            throw new Error("set_summary saves CONTEXT.md's Summary; leave file out.");
+        const summary = typeof args.summary === "string" ? args.summary.trim() : "";
+        if (!summary)
+            throw new Error("set_summary needs the summary's text");
+        if ([...summary].length > SUMMARY_MAX_CHARS)
+            throw new Error(SUMMARY_TOO_LONG);
+        return { type: SET_SUMMARY_FRAME, read: { type: READ_FRAME, ...target }, summary };
+    }
     if (args.action !== "add_entry")
-        throw new Error("action must be read or add_entry");
+        throw new Error("action must be read, add_entry or set_summary");
     const entry = typeof args.entry === "string" ? args.entry.trim() : "";
     if (!entry)
         throw new Error("add_entry needs the entry's text");
-    if ([...entry].length > ENTRY_MAX_CHARS) {
-        throw new Error(`An entry can be up to ${ENTRY_MAX_CHARS.toLocaleString("en-US")} characters; add a shorter one, or several`);
-    }
+    if ([...entry].length > ENTRY_MAX_CHARS)
+        throw new Error(ENTRY_TOO_LONG);
     return { type: APPEND_FRAME, ...target, text: entry };
 }
 const REFUSALS = {
     unavailable: "This conversation has no project log book you can use: you must be in one of the project's channels.",
-    log_book_full: "The file is full. Ask someone in the project to shorten it in the Project Log.",
+    log_book_full: "The file is full, so the entry wasn't added. Put it in a file in the Project Log (for example Notes/) instead.",
     folder_full: "The workspace's project folders are full. Ask someone in the project to make room.",
     invalid_entry: `An entry must be text of 1 to ${ENTRY_MAX_CHARS.toLocaleString("en-US")} characters.`,
     invalid_request: "The log book did not understand the request.",
     busy: "The log book could not be read or saved just now. Try again in a moment.",
+    entry_too_long: ENTRY_TOO_LONG,
+    entry_needs_headline: ENTRY_NEEDS_HEADLINE,
 };
 export function refusalMessage(reason, frame = {}) {
     return REFUSALS[reason] ?? refusedProject(reason, frame) ?? "The log book refused the request.";
+}
+const SUMMARY_REFUSALS = {
+    log_book_changed: SUMMARY_CHANGED,
+    summary_too_long: SUMMARY_TOO_LONG,
+    invalid_request: "The summary couldn't be read. Send the project, the version you read and the summary as text.",
+    unavailable: "The summary can't be saved right now. Try again later.",
+    not_found: "That project isn't here.",
+};
+export function summaryRefusalMessage(reason, frame = {}) {
+    const detail = typeof frame.detail === "string" ? frame.detail.trim() : "";
+    return detail || SUMMARY_REFUSALS[reason] || "The summary couldn't be saved.";
+}
+const contextReads = sharedMap("logBookContextReads");
+const summaryRequests = sharedMap("logBookSummaryRequests");
+const KEPT_MAX = 1_000;
+function keep(map, key, value) {
+    map.delete(key);
+    map.set(key, value);
+    while (map.size > KEPT_MAX)
+        map.delete(map.keys().next().value);
+}
+const placeOf = (read) => (read.channel_id ? `channel:${read.channel_id}` : `project:${read.project ?? ""}`);
+const readKey = (accountId, read) => `${accountId}\0${read.agent_id}\0${placeOf(read)}`.toLowerCase();
+const requestKey = (accountId, agentId, projectId) => `${accountId}\0${agentId}\0${projectId}`.toLowerCase();
+export function noteContextRead(accountId, read, answer) {
+    if (answer.file !== "CONTEXT.md" || answer.version === undefined)
+        return;
+    keep(contextReads, readKey(accountId, read), { projectId: answer.projectId, version: answer.version });
+}
+export function contextReadFor(accountId, read) {
+    const found = contextReads.get(readKey(accountId, read));
+    if (!found)
+        return undefined;
+    if (found.version === null)
+        throw new Error(SUMMARY_CHANGED);
+    return { projectId: found.projectId, version: found.version };
+}
+export function setSummaryFrame(accountId, call, read) {
+    const requestId = summaryRequests.get(requestKey(accountId, call.read.agent_id, read.projectId));
+    return {
+        type: SET_SUMMARY_FRAME, agent_id: call.read.agent_id, project_id: read.projectId, summary: call.summary,
+        expected_version: read.version, ...(requestId ? { request_id: requestId } : {}),
+    };
+}
+export function noteSummaryAnswer(accountId, call, frame, outcome) {
+    const key = readKey(accountId, call.read);
+    if (outcome.changed)
+        keep(contextReads, key, { projectId: frame.project_id, version: null });
+    if (outcome.saved !== undefined) {
+        keep(contextReads, key, { projectId: frame.project_id, version: outcome.saved });
+        summaryRequests.delete(requestKey(accountId, frame.agent_id, frame.project_id));
+    }
+}
+export function summaryToolResult(frame) {
+    if (frame.saved !== true)
+        throw new Error("Backend did not confirm the summary");
+    return {
+        content: [{ type: "text", text: "Summary saved." }],
+        details: { ok: true, action: "set_summary", file: "CONTEXT.md", ...(typeof frame.version === "number" ? { version: frame.version } : {}) },
+    };
+}
+const REQUEST_ID = /^[A-Za-z0-9_-]{1,128}$/u;
+const SUMMARY_REQUEST_TEXT_MAX = 2_000;
+export function parseSummaryRequest(frame) {
+    const { request_id: requestId, agent_id: agentId, project_id: projectId, text } = frame;
+    if (frame.type !== SUMMARY_REQUEST_FRAME || typeof requestId !== "string" || !REQUEST_ID.test(requestId)
+        || typeof agentId !== "string" || !agentId.trim() || agentId.length > 128
+        || typeof projectId !== "string" || !REQUEST_ID.test(projectId)
+        || typeof text !== "string" || !text.trim() || text.length > SUMMARY_REQUEST_TEXT_MAX)
+        return undefined;
+    return { requestId, agentId, projectId, text: text.trim() };
+}
+export function rememberSummaryRequest(accountId, request) {
+    keep(summaryRequests, requestKey(accountId, request.agentId, request.projectId), request.requestId);
+}
+export function projectSessionOf(accountId, agentId, projectId) {
+    let found;
+    for (const session of projectSessions.values()) {
+        if (session.accountId === accountId && session.agentId.trim().toLowerCase() === agentId.trim().toLowerCase()
+            && session.projectId === projectId)
+            found = session;
+    }
+    return found;
+}
+export const SUMMARY_TURN_NOTE = "[Octopus Prime: a quiet request from the server. Nobody sees this turn or your "
+    + "answer. Save the summary with octopus_log_book set_summary, then answer with one short line.]";
+export function summaryTurnMessage(request) {
+    return `${SUMMARY_TURN_NOTE}\n\n${request.text}`;
+}
+export function forgetSummaryState() {
+    contextReads.clear();
+    summaryRequests.clear();
 }
 export function logBookToolResult(request, frame) {
     if (request.type === APPEND_FRAME) {

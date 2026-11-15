@@ -2,7 +2,9 @@ import { buildAgentSessionKey } from "openclaw/plugin-sdk/core";
 import { buildChannelInboundEventContext, } from "openclaw/plugin-sdk/channel-inbound";
 import { PlatformMessageNotDispatchedError } from "openclaw/plugin-sdk/error-runtime";
 import { accountAgentIds, accountEnabled, accountSection, DEFAULT_ACCOUNT_ID, logPrefix, normalizeAccountId, withAccountConfig, } from "./accounts.js";
-import { agentCortex } from "./agent-cortex.js";
+import { agentCortex, rememberAsk } from "./agent-cortex.js";
+import { rememberAgentChannels } from "./agent-only.js";
+import { organizationDecisions, projectDecisions } from "./decisions.js";
 import { announcementInstruction } from "./announcement.js";
 import { HELP_TOOL } from "./app-help.js";
 import { AUDIT_NOTICE, forgetAuditedSession, rememberAuditedSession } from "./audited-workspace.js";
@@ -15,8 +17,10 @@ import { AgentNotConfiguredError } from "./ingress.js";
 import { CHECKLIST_INSTRUCTION } from "./live-checklist.js";
 import { LOG_INSTRUCTION, LOG_INSTRUCTION_NO_AGENT_TO_AGENT, forgetProjectSession, rememberProjectSession, startsNewSession, withLogBookContext, } from "./log-book.js";
 import { TRAINING_LABEL, trainingText } from "./octopus-training.js";
+import { projectBriefBlock } from "./project-brief.js";
 import { quietContinuation } from "./quiet-continuation.js";
 import { appliedSessionReset, recordSessionBinding } from "./session-bindings.js";
+import { openWorkLine } from "./session-home.js";
 import { applySessionReset, sessionHandoff } from "./session-reset.js";
 import { resolvePinnedRuntimeConfig, sameRuntimeBinding, } from "./runtime-config.js";
 import { createTurnWatch, turnFailedNotice, } from "./turn-failure.js";
@@ -42,6 +46,11 @@ function timestamp(value) {
         return undefined;
     const parsed = Date.parse(value);
     return Number.isFinite(parsed) ? parsed : undefined;
+}
+export function turnThread(frame) {
+    if (!frame.thread_id)
+        return undefined;
+    return frame.channel_id.startsWith("dm_") || frame.agent_session === true ? frame.thread_id : undefined;
 }
 export function senderProtection(frame) {
     if (frame.sender.two_factor !== true)
@@ -72,6 +81,11 @@ export function projectLog(frame) {
         type: "project_log",
         payload: { instruction: frame.no_agent_to_agent === true ? LOG_INSTRUCTION_NO_AGENT_TO_AGENT : LOG_INSTRUCTION },
     };
+}
+export function projectBrief(frame, sessionKey, session) {
+    if (!frame.project_id)
+        return undefined;
+    return projectBriefBlock(frame.project_brief, sessionKey, session);
 }
 export function projectChannels(frame) {
     if (!frame.project_id || !frame.project_channels?.length)
@@ -190,6 +204,17 @@ export function checklistRow(frame) {
         payload: { instruction: CHECKLIST_ROW_INSTRUCTION, row: frame.checklist_row },
     };
 }
+export function openWork(frame) {
+    const line = openWorkLine(frame.open_work, frame.channel_id);
+    if (!line)
+        return undefined;
+    return {
+        label: "Octopus Prime open work",
+        source: CHANNEL,
+        type: "open_work",
+        payload: { instruction: line },
+    };
+}
 export function checklistWalk(frame) {
     if (!frame.checklist)
         return undefined;
@@ -224,12 +249,58 @@ export function queueModeFor(frame, entry) {
         return undefined;
     return OCTOPUS_QUEUE_MODE;
 }
+const TEXT_ONLY_FIELDS = new Set(["text", "replyToId", "replyToTag", "replyToCurrent"]);
+function sameWords(text) {
+    return text.trim().replace(/\s+/g, " ").toLowerCase();
+}
+export function repeatsProgress(payload, sent, channelId) {
+    if (!sent || sent.channelId !== channelId || sent.place !== undefined)
+        return false;
+    const textOnly = Object.entries(payload).every(([key, value]) => TEXT_ONLY_FIELDS.has(key)
+        || value === undefined || value === null || value === false || value === "" || (Array.isArray(value) && value.length === 0));
+    if (!textOnly || typeof payload.text !== "string")
+        return false;
+    const words = sameWords(payload.text);
+    return words !== "" && words === sameWords(sent.body);
+}
+function showsMoreThanWords(payload) {
+    const data = payload.channelData;
+    return Boolean(payload.mediaUrl) || (payload.mediaUrls?.length ?? 0) > 0 || payload.presentation != null
+        || payload.interactive != null || payload.location != null
+        || (typeof data === "object" && data !== null && Object.keys(data).length > 0);
+}
+export function createWorkingNotes() {
+    const notes = [];
+    return {
+        hold(payload, index) {
+            if (showsMoreThanWords(payload))
+                return false;
+            if (index !== undefined && typeof payload.text === "string")
+                notes.push({ index, words: sameWords(payload.text), payload });
+            return true;
+        },
+        repeats(payload, index) {
+            if (index === undefined || showsMoreThanWords(payload) || typeof payload.text !== "string")
+                return false;
+            const words = sameWords(payload.text);
+            return words !== "" && notes.some((note) => note.index === index && note.words === words);
+        },
+        last() {
+            let last;
+            for (const note of notes)
+                if (!last || note.index >= last.index)
+                    last = note;
+            return last?.payload;
+        },
+    };
+}
 export async function dispatchOctopusInbound(options) {
     const { api, frame, lifecycle } = options;
     const announced = frame.announcement === true;
     const accountId = normalizeAccountId(options.accountId);
     const log = logPrefix(accountId);
-    const watch = createTurnWatch();
+    const notes = createWorkingNotes();
+    const watch = createTurnWatch({ lastNote: () => notes.last() });
     const working = createWorkingStatusGate({
         lifecycle,
         onWorking: options.onWorking,
@@ -261,7 +332,7 @@ export async function dispatchOctopusInbound(options) {
             return frame.body;
         }
         const entry = row.entry;
-        if (!startsNewSession(entry, cfg, sessionKey, frame.thread_id))
+        if (!startsNewSession(entry, cfg, sessionKey, turnThread(frame)))
             return frame.body;
         const context = await logBook.sessionContext(frame, lifecycle.abortSignal);
         if (lifecycle.abortSignal?.aborted)
@@ -283,6 +354,8 @@ export async function dispatchOctopusInbound(options) {
         }
         const admitted = resolvePinnedRuntimeConfig(accountSection(cfg, accountId));
         const peer = { kind: "channel", id: frame.channel_id };
+        const threadId = turnThread(frame);
+        rememberAgentChannels(accountId, frame.project_channels);
         const sessionKey = octopusSessionKey(frame.agent_id, frame.channel_id, accountId);
         const reset = frame.session_reset;
         let resetApplied = false;
@@ -328,15 +401,23 @@ export async function dispatchOctopusInbound(options) {
         if (lifecycle.abortSignal?.aborted)
             throw new Error("Octopus dispatch was cancelled");
         const agentBody = withMissingPicturesNote(await bodyForAgent(cfg, sessionKey, row), pictures?.missing ?? []);
+        const briefSession = "error" in row ? { newSession: true } : {
+            newSession: freshSession || startsNewSession(row.entry, cfg, sessionKey, threadId),
+            ...(row.entry?.sessionId ? { sessionId: row.entry.sessionId } : {}),
+        };
         const structuredContext = [
-            agentCortex(frame, accountId),
+            agentCortex(frame, accountId), organizationDecisions(frame),
             senderProtection(frame), workspaceAudit(frame), projectLog(frame), projectChannels(frame),
+            projectBrief(frame, sessionKey, briefSession),
             octopusTraining(frame, options.guidance),
             sessionHandoff(reset, freshSession),
             sessionContinuation(frame),
             messageEdited(frame), announcement(frame), reaction(frame), checklistWalk(frame), compareAnswer(frame),
+            rememberAsk(frame, accountId),
+            openWork(frame),
             machineLoad(options.machineLoad?.()), checklistRow(frame),
             appHelp(options.checklist === true),
+            projectDecisions(frame),
         ].filter((entry) => entry !== undefined);
         const ctxPayload = buildChannelInboundEventContext({
             channel: CHANNEL,
@@ -353,7 +434,7 @@ export async function dispatchOctopusInbound(options) {
             conversation: {
                 kind: "channel",
                 id: frame.channel_id,
-                ...(frame.thread_id ? { threadId: frame.thread_id } : {}),
+                ...(threadId ? { threadId } : {}),
                 routePeer: peer,
             },
             route: {
@@ -367,7 +448,7 @@ export async function dispatchOctopusInbound(options) {
                 to: frame.channel_id,
                 originatingTo: frame.channel_id,
                 replyToId: frame.event_id,
-                ...(frame.thread_id ? { messageThreadId: frame.thread_id } : {}),
+                ...(threadId ? { messageThreadId: threadId } : {}),
             },
             message: {
                 body: frame.body,
@@ -400,6 +481,7 @@ export async function dispatchOctopusInbound(options) {
         const replyOptions = {
             onAgentRunTerminalOutcome: watch.onAgentRunTerminalOutcome,
             onAgentRunStart: () => { void working.onReplyStart(); },
+            disableBlockStreaming: true,
             ...(queueMode ? { queueModeOverride: queueMode } : {}),
         };
         const plan = {
@@ -420,7 +502,15 @@ export async function dispatchOctopusInbound(options) {
                 preparePayload: (payload, info) => {
                     if (announced)
                         return null;
+                    if (info?.kind === "block" && notes.hold(payload, info.assistantMessageIndex))
+                        return null;
+                    if (info?.kind === "final" && notes.repeats(payload, info.assistantMessageIndex))
+                        return null;
                     const prepared = watch.preparePayload(payload, info);
+                    if (prepared && info?.kind === "final" && repeatsProgress(prepared, options.progressSent?.(), frame.channel_id)) {
+                        watch.onDelivered(prepared, info, { visibleReplySent: true });
+                        return null;
+                    }
                     if (prepared && info?.kind === "final")
                         options.onReply?.("sending");
                     return prepared;

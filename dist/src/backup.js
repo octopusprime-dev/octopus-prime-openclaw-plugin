@@ -253,7 +253,7 @@ export class BackupScheduler {
 }
 export const BACKUP_TOOL_DESCRIPTION = [
     "Octopus Prime Agent Backup for this OpenClaw Gateway (an encrypted copy of your workspace, memory, skills,",
-    "config without secrets and automations). Use it when someone asks how big an Octopus Prime backup of you (this",
+    "config without secrets and automations). Use whenever anyone asks how big an Octopus Prime backup of you (this",
     "agent, this Gateway or this computer's OpenClaw) would be, which Backup plan fits, or whether backups are on.",
     "action \"estimate\": counts exactly what a backup would take (the same exclusions: no secrets, sign-ins,",
     "dependencies, caches, repositories with a remote, files over 100 MB) and answers the total size, the number of",

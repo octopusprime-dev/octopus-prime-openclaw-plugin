@@ -293,6 +293,36 @@ export function helperParentKey(ctx) {
     }
     return undefined;
 }
+export function homeOfSession(sessionKey) {
+    if (typeof sessionKey !== "string")
+        return undefined;
+    const own = keyOf(sessionKey);
+    const now = Date.now();
+    let key = own;
+    for (let depth = 0; depth <= HELPER_DEPTH_MAX; depth += 1) {
+        const binding = bindings.get(key);
+        if (binding) {
+            if (key !== own && agentOf(binding.agentId) !== helpers.get(own)?.agentId)
+                return undefined;
+            return { accountId: binding.accountId, agentId: binding.agentId, sessionKey: own, channelId: binding.channelId };
+        }
+        const helper = helpers.get(key);
+        if (!helper || helperExpired(helper, now))
+            return undefined;
+        key = helper.parentKey;
+    }
+    return undefined;
+}
+export function sessionHomes(accountId) {
+    const wanted = accountId.trim().toLowerCase();
+    const found = [];
+    for (const key of [...bindings.keys(), ...helpers.keys()]) {
+        const home = homeOfSession(key);
+        if (home && home.accountId.trim().toLowerCase() === wanted)
+            found.push(home);
+    }
+    return found;
+}
 const OCTOPUS_KEY = /^agent:([^\s:]+):octopus-prime(?::([^\s:]+))?:channel:([^\s:]+)(?::\S*)?$/u;
 export function bindingForContext(ctx) {
     if (typeof ctx.sessionKey === "string" && bindings.has(keyOf(ctx.sessionKey)))

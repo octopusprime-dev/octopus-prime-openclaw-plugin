@@ -1,5 +1,6 @@
-import { CORTEX_ACTIONS, CORTEX_PARAMETERS, CORTEX_TOOL_DESCRIPTION, cortexRefusal, cortexRequest, cortexToolResult, isCortexAction, isCortexFrame, } from "./agent-cortex.js";
+import { CORTEX_ACTIONS, CORTEX_PARAMETERS, CORTEX_TOOL_DESCRIPTION, HABITS_TOOL_DESCRIPTION, cortexRefusal, cortexRequest, cortexToolResult, isCortexAction, isCortexFrame, } from "./agent-cortex.js";
 import { isNestAction, isNestFrame, NEST_ACTIONS, NEST_PARAMETERS, NEST_TOOL_DESCRIPTION, nestRefusal, nestRequest, nestToolResult, } from "./agent-nest.js";
+import { DECISIONS_ACTION, DECISIONS_PARAMETERS, DECISIONS_TOOL_DESCRIPTION, decisionsRefusal, decisionsRequest, decisionsToolResult, isDecisionsFrame, } from "./decisions.js";
 import { DOC_ACTIONS, DOC_PARAMETERS, DOC_TOOL_DESCRIPTION, docRefusal, docRequest, docToolResult, isDocFrame, mineLine, } from "./drive-docs.js";
 import { LIBRARIAN_ACTION, LIBRARIAN_PARAMETERS, LIBRARIAN_TOOL_DESCRIPTION, isLibrarianFrame, librarianRefusal, librarianRequest, librarianToolResult, } from "./librarian.js";
 export const FOLDER_TOOL = "octopus_folder";
@@ -37,13 +38,14 @@ export const DRIVE_FILE_TYPES = [
 export const PROJECT_LOG_ACTIONS = ["list", "read", "create", "edit", "delete", "move", "make_folder"];
 export const ACTIONS = [
     ...PROJECT_LOG_ACTIONS, "drive_list", "drive_search", "drive_read", ...CORTEX_ACTIONS, ...NEST_ACTIONS, LIBRARIAN_ACTION,
-    "drive_guide", ...DOC_ACTIONS,
+    DECISIONS_ACTION, "drive_guide", ...DOC_ACTIONS,
 ];
 export const PROJECT_MAX_CHARS = 200;
 export const HELPER_SENTENCE = "A helper started from a conversation works in that conversation's project, so it needs no "
     + "project. Outside any conversation (WebChat, cron), set project.";
 export const FOLDER_TOOL_DESCRIPTION = [
-    "Read and edit the files in this Octopus Prime project's Project Log (its shared folder) in place, for shared notes and documents.",
+    "Use whenever you write a document, notes or a plan: save it as a file in this project's Project Log (its shared",
+    "folder), not only in chat; read and edit the files there in place.",
     "action \"list\": its folders and files by path, each file with its size, type, who changed it last and when, and",
     "its version (folder: list only inside one folder). action \"read\": a file by its path or file_id. A text file",
     "(.md, .txt, .csv, .json) comes a page at a time with its version; an .xlsx comes as its sheet names and rows as",
@@ -60,17 +62,19 @@ export const FOLDER_TOOL_DESCRIPTION = [
     "people can restore. Text goes up to 1 MB (256 KB for CONTEXT.md and MILESTONES.md).",
     "action \"drive_list\": the Drive of the person who asked you: their projects and conversations with files, or one",
     "project's files (project_id) or one conversation's (conversation_id). action \"drive_search\": find files in that",
-    "Drive by name, title, description and text (query) and filters (file_type, project_id, conversation_id, person,",
-    "from, to, min_size, max_size; archived: true to include archived files). Each result has its title, description,",
-    "path, status and an excerpt, this project's files first. action \"drive_read\": read one file found there, a page",
+    "Drive by name, title, description and text (query) and the filters its parameters name. Each result has its title,",
+    "description, path, status and an excerpt, this project's files first. Use 2–3 words; open the top 1–3 results.",
+    "action \"drive_read\": read one file found there, a page",
     "at a time.",
     LIBRARIAN_TOOL_DESCRIPTION,
     "These only show what that person may open, never their private files or private conversations other than this one",
     "(in their own DM with you, also their My files: drive_list with mine=true).",
     "A folder's README.md is its guide: read it before saving into or answering from that folder, write a missing one",
     "with create, and never rewrite one a person wrote or changed. action \"drive_guide\": how to use this Drive.",
+    DECISIONS_TOOL_DESCRIPTION,
     NEST_TOOL_DESCRIPTION,
     CORTEX_TOOL_DESCRIPTION,
+    HABITS_TOOL_DESCRIPTION,
     DOC_TOOL_DESCRIPTION,
     HELPER_SENTENCE,
 ].join(" ");
@@ -84,7 +88,7 @@ export const FOLDER_PARAMETERS = {
                 + "drive_list, drive_search, drive_read: the Drive of the person who asked. drive_guide: how to use it. "
                 + "cortex_*: your Cortex. "
                 + "nest_*: your nest. "
-                + "doc_* and sheet_*: the Drive's Documents and Sheets (place, project_id).",
+                + "doc_* and sheet_*: the Drive's Documents and Sheets (place, project_id). file_create: a file.",
         },
         project: {
             type: "string",
@@ -120,6 +124,7 @@ export const FOLDER_PARAMETERS = {
                 + "ask_librarian: your question.",
         },
         ...LIBRARIAN_PARAMETERS,
+        ...DECISIONS_PARAMETERS,
         archived: {
             type: "boolean",
             description: "For drive_search and nest_search: true to include archived files, which are left out otherwise.",
@@ -143,7 +148,8 @@ export const FOLDER_PARAMETERS = {
         person: {
             type: "string",
             description: "For drive_search: only files this person added, by their user ID. For cortex_save_person_note: who "
-                + "the note is about, by name or user ID: someone in this conversation.",
+                + "the note is about, by name or user ID: someone in this conversation. For cortex_suggest_habit: who it is "
+                + "for, by name.",
         },
         min_size: {
             type: "integer",
@@ -157,7 +163,7 @@ export const FOLDER_PARAMETERS = {
         },
         folder: {
             type: "string",
-            description: "For list: list only what is inside this folder (its path). The whole folder when left out.",
+            description: "For list: only what is inside this folder (its path). The whole folder when left out.",
         },
         offset: {
             type: "integer",
@@ -176,7 +182,7 @@ export const FOLDER_PARAMETERS = {
             type: "string",
             description: "For create: the new file's text. For edit with mode replace: the whole new text; with append: "
                 + "the text to add at the end. For cortex_save_lesson, cortex_save_person_note and cortex_teach: the line to "
-                + "keep.",
+                + "keep. For cortex_suggest_habit: the habit, in one short line.",
         },
         version: {
             type: "integer",
@@ -186,7 +192,6 @@ export const FOLDER_PARAMETERS = {
         mode: {
             type: "string",
             enum: [...EDIT_MODES],
-            description: "For edit: replace, find_replace or append.",
         },
         find: {
             type: "string",
@@ -201,6 +206,10 @@ export const FOLDER_PARAMETERS = {
             description: "For edit with find_replace: replace every place the text is found, not only a single one.",
         },
         ...CORTEX_PARAMETERS,
+        asked: {
+            ...CORTEX_PARAMETERS.asked,
+            description: "For cortex_suggest_habit and suggest_decision: true if the person asked you to keep or add it.",
+        },
         ...NEST_PARAMETERS,
     },
     required: ["action"],
@@ -385,6 +394,8 @@ export function folderRequest(session, params) {
         return nestRequest(session, args);
     if (args.action === LIBRARIAN_ACTION)
         return librarianRequest(session, args);
+    if (args.action === DECISIONS_ACTION)
+        return decisionsRequest(session, args);
     if (!session.projectId && PROJECT_LOG_ACTIONS.includes(args.action)) {
         throw new Error("This conversation is not in a project, so it has no Project Log: list, read, create, edit, delete, "
             + "move and make_folder work in a project's channels. Here, use drive_list, drive_search, drive_read and the Document and Sheet "
@@ -509,7 +520,7 @@ export function refusedProject(reason, frame = {}) {
 export function refusalMessage(reason, frame = {}, requestType) {
     const size = typeof frame.size === "number" ? `${megabytes(frame.size)}; ` : "";
     if (isCortexFrame(requestType))
-        return cortexRefusal(reason, frame);
+        return cortexRefusal(reason, frame, requestType);
     if (isNestFrame(requestType))
         return nestRefusal(reason, frame);
     if (isLibrarianFrame(requestType)) {
@@ -517,8 +528,13 @@ export function refusalMessage(reason, frame = {}, requestType) {
         if (words)
             return words;
     }
+    if (isDecisionsFrame(requestType)) {
+        const words = decisionsRefusal(reason, frame);
+        if (words)
+            return words;
+    }
     if (isDocFrame(requestType)) {
-        const words = docRefusal(reason, frame);
+        const words = docRefusal(reason, frame, requestType);
         if (words)
             return words;
     }
@@ -569,6 +585,8 @@ export function refusalMessage(reason, frame = {}, requestType) {
         case "log_book":
             return "CONTEXT.md and MILESTONES.md are the project log: they can't be deleted, renamed or moved, and no other "
                 + "file takes their names. To change what they say, edit them (read them first for their version).";
+        case "log_archive":
+            return "Archived log parts can't be changed by agents. Add a new entry instead.";
         case "not_text":
             return "Only UTF-8 text files (.md, .txt, .csv, .json) can be created or edited with the folder tool.";
         case "too_large":
@@ -810,9 +828,11 @@ export function folderToolResult(request, frame) {
     if (isNestFrame(request.type))
         return nestToolResult(request, frame);
     if (isDocFrame(request.type))
-        return docToolResult(request.type, frame);
+        return docToolResult(request.type, frame, request);
     if (isLibrarianFrame(request.type))
         return librarianToolResult(frame);
+    if (isDecisionsFrame(request.type))
+        return decisionsToolResult(request, frame);
     if (request.type === LIST_FRAME)
         return listResult(frame);
     if (request.type === DRIVE_LIST_FRAME)

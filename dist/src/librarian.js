@@ -1,18 +1,19 @@
 export const LIBRARIAN_ACTION = "ask_librarian";
 export const LIBRARIAN_FRAME = "folder.librarian";
 export const LIBRARIAN_QUESTION_MAX_CHARS = 1_000;
-export const LIBRARIAN_SCOPES = ["project", "drive"];
+export const LIBRARIAN_SCOPES = ["project", "drive", "sessions", "nest"];
 const FIELD_MAX_CHARS = 128;
 export const isLibrarianFrame = (type) => type === LIBRARIAN_FRAME;
-export const LIBRARIAN_TOOL_DESCRIPTION = "action \"ask_librarian\": ask one question (query) about that Drive; get a "
-    + "short answer, the passages that answer it with their files, and any conflict for the person to settle. Ask it "
-    + "before opening many files; open one with drive_read only when you need more than its passages, and cite each "
-    + "file by its path, title and date (say when unverified).";
+export const LIBRARIAN_TOOL_DESCRIPTION = "action \"ask_librarian\": use it before you answer what was decided or "
+    + "where something is, and before opening many files: ask one question (query) about that Drive; get a "
+    + "short answer, the passages that answer it with their files, and any conflict for the person to settle. Open "
+    + "one with drive_read only when you need more than its passages, and cite each "
+    + "file by its path, title and date (say when unverified). Act on the quotes, not the one-line answer.";
 export const LIBRARIAN_PARAMETERS = {
     scope: {
         type: "string",
         enum: [...LIBRARIAN_SCOPES],
-        description: "For ask_librarian: project (the default) or drive (all of it).",
+        description: "For ask_librarian: project, drive (all), sessions (chats the person sees) or nest (your and Team notes).",
     },
 };
 export function librarianRequest(session, args) {
@@ -34,7 +35,7 @@ export function librarianRequest(session, args) {
     };
     if (args.scope !== undefined && args.scope !== null) {
         if (!LIBRARIAN_SCOPES.includes(args.scope)) {
-            throw new Error(`scope must be ${LIBRARIAN_SCOPES.join(" or ")}`);
+            throw new Error(`scope must be ${LIBRARIAN_SCOPES.slice(0, -1).join(", ")} or ${LIBRARIAN_SCOPES.at(-1)}`);
         }
         frame.scope = args.scope;
     }
@@ -68,9 +69,19 @@ const UNREADABLE = "Backend sent a Librarian answer that could not be read";
 const isRecord = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const text = (value) => (typeof value === "string" ? value : "");
 function cite(file) {
+    if (file.kind === "message") {
+        const by = text(file.author) ? ` by ${text(file.author)}` : "";
+        return `${text(file.channel_name) || "a conversation"} (said ${text(file.at)}${by}; conversation_id `
+            + `${text(file.conversation_id)})`;
+    }
     const status = text(file.status) === "verified" && text(file.verified_until)
         ? `verified until ${text(file.verified_until)}` : text(file.status) || "active";
     const unverified = file.unverified === true ? `, unverified${text(file.source) ? ` (from ${text(file.source)})` : ""}` : "";
+    if (file.kind === "note") {
+        const changed = text(file.date) ? `changed ${text(file.date)}; ` : "";
+        return `${text(file.cite) || "Nest"} (${changed}${status}${unverified}; nest_read nest ${text(file.nest) || "own"}, `
+            + `file_id ${text(file.file_id)})`;
+    }
     const parts = [text(file.title) ? `title ${JSON.stringify(text(file.title))}` : "", text(file.from),
         text(file.date) ? `changed ${text(file.date)}` : "", `${status}${unverified}`].filter(Boolean);
     const opens = text(file.project_id) ? `project_id ${text(file.project_id)}` : `conversation_id ${text(file.conversation_id)}`;
@@ -93,8 +104,9 @@ export function librarianToolResult(frame) {
         lines.push("Open a file with drive_read only when you need more than this.");
     }
     else {
-        const confidence = text(frame.confidence) ? ` (${text(frame.confidence)} confidence)` : "";
-        lines.push(`The Librarian${confidence}: ${text(frame.answer) || "no answer."}`);
+        const wordsOnly = frame.note === "words_only";
+        lines.push(wordsOnly ? "The Librarian found these messages (no written answer this time):"
+            : `The Librarian: ${text(frame.answer) || "no answer."}`);
         passages.filter(isRecord).forEach((passage, index) => {
             lines.push(`${index + 1}. ${JSON.stringify(text(passage.quote))} — ${cite(passage)}`);
         });
@@ -107,7 +119,7 @@ export function librarianToolResult(frame) {
         }
         if (frame.cut === true)
             lines.push("More passages were found than fit: ask a narrower question for the rest.");
-        if (text(frame.note))
+        if (text(frame.note) && !wordsOnly)
             lines.push(text(frame.note));
     }
     if (text(frame.not_found))

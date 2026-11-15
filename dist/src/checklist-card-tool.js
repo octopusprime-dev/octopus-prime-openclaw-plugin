@@ -1,6 +1,7 @@
 import { conversationSessionFor } from "./channel-history.js";
 import { CHECKLIST_PARAMETERS, CHECKLIST_TOOL, CHECKLIST_TOOL_DESCRIPTION, checklistSend, doneRequest, doneToolResult, refusedToolResult, sentToolResult, UNREACHABLE_LINE, } from "./checklist-card.js";
 import { conversationOf, sessionForContext, traceToolFactory } from "./session-bindings.js";
+import { sessionRef } from "./session-home.js";
 import { messageChecklistOffered, postChecklistCard, PostRefusedError, postRefusalWords, requestChecklistDone, } from "./transport.js";
 const agentKey = (id) => id.trim().toLowerCase();
 export function createChecklistTool(ctx) {
@@ -25,12 +26,13 @@ export function createChecklistTool(ctx) {
                 try {
                     const messageId = await postChecklistCard({
                         ...options, channelId: session.channelId, body: checked.body, presentation: checked.card,
+                        ...(ctx.sessionKey ? { sessionRef: sessionRef(ctx.sessionKey) } : {}),
                     });
                     return sentToolResult(messageId, checked.rows);
                 }
                 catch (error) {
                     if (error instanceof PostRefusedError) {
-                        return refusedToolResult("send", `Octopus Prime did not post the card: ${postRefusalWords(error.reason)}.`);
+                        return refusedToolResult("send", `Octopus Prime did not post the card: ${postRefusalWords(error.reason, error.detail)}.`);
                     }
                     throw error;
                 }

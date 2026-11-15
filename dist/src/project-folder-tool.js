@@ -1,10 +1,13 @@
-import { CORTEX_UNAVAILABLE, isCortexAction } from "./agent-cortex.js";
+import { normalizeAccountId } from "./accounts.js";
+import { CORTEX_UNAVAILABLE, HABITS_UNAVAILABLE, isCortexAction, isHabitsAction } from "./agent-cortex.js";
 import { isNestAction, NEST_UNAVAILABLE } from "./agent-nest.js";
+import { DECISIONS_UNAVAILABLE, isDecisionsAction } from "./decisions.js";
 import { conversationSessionFor } from "./channel-history.js";
 import { projectSessionFor } from "./log-book.js";
 import { FOLDER_PARAMETERS, FOLDER_TOOL, FOLDER_TOOL_DESCRIPTION, folderRequest, folderToolResult, NAMED_PROJECT_UNKNOWN, refusalMessage, } from "./project-folder.js";
 import { conversationOf, namedProjectSession, projectOf, SEVERAL_ORGANIZATIONS, sessionForContext, traceToolFactory, } from "./session-bindings.js";
-import { cortexOffered, FolderRefusedError, nestOffered, projectFolderOffered, requestFolder } from "./transport.js";
+import { cortexOffered, decisionsOffered, FolderRefusedError, habitsOffered, nestOffered, projectFolderOffered, requestFolder, } from "./transport.js";
+import { attachedFileId, rememberTurnAttachment } from "./turn-attachments.js";
 const agentKey = (id) => id.trim().toLowerCase();
 function sessionOf(sessionKey) {
     const project = projectSessionFor(sessionKey);
@@ -32,8 +35,12 @@ export function createFolderTool(ctx) {
             const action = params && typeof params === "object" ? params.action : undefined;
             if (isCortexAction(action) && session.channelId && !cortexOffered(session.accountId))
                 throw new Error(CORTEX_UNAVAILABLE);
+            if (isHabitsAction(action) && session.channelId && !habitsOffered(session.accountId))
+                throw new Error(HABITS_UNAVAILABLE);
             if (isNestAction(action) && session.channelId && !nestOffered(session.accountId))
                 throw new Error(NEST_UNAVAILABLE);
+            if (isDecisionsAction(action) && session.channelId && !decisionsOffered(session.accountId))
+                throw new Error(DECISIONS_UNAVAILABLE);
             const request = folderRequest(session, params);
             if (!session.accountId)
                 throw new Error(SEVERAL_ORGANIZATIONS);
@@ -51,7 +58,14 @@ export function createFolderTool(ctx) {
                 }
                 throw error;
             }
-            return folderToolResult(request, answer);
+            const result = folderToolResult(request, answer);
+            const attached = attachedFileId(answer);
+            if (attached && typeof request.event_id === "string" && typeof request.channel_id === "string") {
+                rememberTurnAttachment({
+                    accountId: normalizeAccountId(session.accountId), channelId: request.channel_id, eventId: request.event_id,
+                }, attached);
+            }
+            return result;
         },
     };
 }

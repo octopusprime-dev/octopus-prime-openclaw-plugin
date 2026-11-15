@@ -1,4 +1,4 @@
-import { LOG_BOOK_PARAMETERS, LOG_BOOK_TOOL, LOG_BOOK_TOOL_DESCRIPTION, logBookRequest, logBookToolResult, projectSessionFor, refusalMessage, } from "./log-book.js";
+import { contextReadFor, LOG_BOOK_PARAMETERS, LOG_BOOK_TOOL, LOG_BOOK_TOOL_DESCRIPTION, logBookAnswer, logBookRequest, logBookToolResult, noteContextRead, noteSummaryAnswer, projectSessionFor, refusalMessage, SET_SUMMARY_FRAME, setSummaryFrame, summaryRefusalMessage, summaryToolResult, } from "./log-book.js";
 import { NAMED_PROJECT_UNKNOWN } from "./project-folder.js";
 import { namedProjectSession, projectOf, SEVERAL_ORGANIZATIONS, sessionForContext, traceToolFactory, } from "./session-bindings.js";
 import { LogBookRefusedError, logBookOffered, requestLogBook } from "./transport.js";
@@ -20,21 +20,55 @@ export function createLogBookTool(ctx) {
             const request = logBookRequest(session, params);
             if (!session.accountId)
                 throw new Error(SEVERAL_ORGANIZATIONS);
-            let answer;
-            try {
-                answer = await requestLogBook(request, {
-                    accountId: session.accountId, signal, assertHandoff: ctx.assertInvocationCurrent,
-                });
-            }
-            catch (error) {
-                if (error instanceof LogBookRefusedError) {
-                    if (error.reason === "invalid_request" && request.project !== undefined)
-                        throw new Error(NAMED_PROJECT_UNKNOWN);
-                    throw new Error(refusalMessage(error.reason, error.frame));
+            const accountId = session.accountId;
+            const options = { accountId, signal, assertHandoff: ctx.assertInvocationCurrent };
+            const place = request.type === SET_SUMMARY_FRAME ? request.read : request;
+            const send = async (frame) => {
+                try {
+                    return await requestLogBook(frame, options);
                 }
-                throw error;
-            }
-            return logBookToolResult(request, answer);
+                catch (error) {
+                    if (error instanceof LogBookRefusedError) {
+                        if (error.reason === "invalid_request" && place.project !== undefined)
+                            throw new Error(NAMED_PROJECT_UNKNOWN);
+                        throw new Error(refusalMessage(error.reason, error.frame));
+                    }
+                    throw error;
+                }
+            };
+            if (request.type === SET_SUMMARY_FRAME)
+                return saveSummary(accountId, request, send, options);
+            const answer = await send(request);
+            const result = logBookToolResult(request, answer);
+            if (request.type === "log_book.read")
+                noteContextRead(accountId, request, logBookAnswer(answer));
+            return result;
         },
     };
+}
+async function saveSummary(accountId, call, send, options) {
+    let read = contextReadFor(accountId, call.read);
+    if (!read) {
+        const answer = logBookAnswer(await send(call.read));
+        noteContextRead(accountId, call.read, answer);
+        if (answer.version === undefined)
+            throw new Error("This Octopus Prime server can't save the summary yet.");
+        read = { projectId: answer.projectId, version: answer.version };
+    }
+    const frame = setSummaryFrame(accountId, call, read);
+    let answer;
+    try {
+        answer = await requestLogBook(frame, options);
+    }
+    catch (error) {
+        if (!(error instanceof LogBookRefusedError))
+            throw error;
+        if (error.reason === "log_book_changed")
+            noteSummaryAnswer(accountId, call, frame, { changed: true });
+        throw new Error(summaryRefusalMessage(error.reason, error.frame));
+    }
+    const result = summaryToolResult(answer);
+    if (typeof answer.version === "number")
+        noteSummaryAnswer(accountId, call, frame, { saved: answer.version });
+    return result;
 }

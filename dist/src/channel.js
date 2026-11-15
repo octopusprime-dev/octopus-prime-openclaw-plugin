@@ -4,7 +4,7 @@ import { accountEnabled, accountSection, defaultConnectorAccountId, listConnecto
 import { renderMessagePresentationFallbackText } from "openclaw/plugin-sdk/interactive-runtime";
 import { CONVERSATION_ID, octopusMessageActions } from "./actions.js";
 import { octopusApprovalCapability } from "./approvals.js";
-import { admitOutboundDelivery, askOffered, notifyApproval, presentationOffered, reconcileOutboundReply, requestApproval, sendAgentPost, sendOutboundReply, uploadReplyFiles, watchQuestion, } from "./transport.js";
+import { admitOutboundDelivery, askOffered, countGivenUpDelivery, notifyApproval, presentationOffered, reconcileOutboundReply, requestApproval, sendAgentPost, sendOutboundReply, uploadReplyFiles, watchQuestion, } from "./transport.js";
 import { CHANNEL_DATA_KEY, channelDataPresentation, isObject, presentationReply, } from "./presentation.js";
 import { askFallbackText, askUserQuestionId, channelDataAsk, questionAsk, splitControls } from "./questions.js";
 import { channelSecrets } from "../secret-contract-api.js";
@@ -12,6 +12,9 @@ import { octopusDirectory, resolveChannelName } from "./directory-adapter.js";
 import { octopusGateway } from "./gateway.js";
 import { attachmentCount, withAttachmentsNote, withoutAttachments } from "./reply-attachments.js";
 import { replyMediaUrls } from "./reply-media.js";
+import { agentOnlySend } from "./agent-only.js";
+import { outboundFromHelper, outboundSessionRef } from "./session-home.js";
+import { replyAttachments, turnAttachmentsFor } from "./turn-attachments.js";
 import { getTransportLifecycleStatus } from "./transport.js";
 import { optionalString, pinnedRuntimeConfigIssue } from "./runtime-config.js";
 import { octopusSetupContract } from "./setup.js";
@@ -85,31 +88,43 @@ async function sendReply(params, text, files, presentation, ask) {
     }
     const outboundId = params.deliveryQueueId?.trim() || randomUUID();
     const eventId = params.replyToId?.trim();
+    const made = eventId
+        ? turnAttachmentsFor({ accountId: normalizeAccountId(params.accountId), channelId, eventId, outboundId })
+        : [];
+    const sentFiles = files ? files.mediaUrls.length + files.unsent : 0;
     let body = text;
     let kept;
-    if (files && files.mediaUrls.length + files.unsent > 0) {
-        const uploaded = await uploadReplyFiles({
-            accountId: params.accountId,
-            outboundId,
-            channelId,
-            ...(eventId ? { eventId } : {}),
-            mediaUrls: files.mediaUrls,
-            access: files.access,
-            signal: params.signal,
-            assertHandoff: params.assertDirectAdapterHandoff,
-        });
-        body = withAttachmentsNote(text, uploaded.failed + files.unsent);
+    if (sentFiles > 0 || made.length > 0) {
+        const uploaded = files && sentFiles > 0
+            ? await uploadReplyFiles({
+                accountId: params.accountId,
+                outboundId,
+                channelId,
+                ...(eventId ? { eventId } : {}),
+                mediaUrls: files.mediaUrls,
+                access: files.access,
+                signal: params.signal,
+                assertHandoff: params.assertDirectAdapterHandoff,
+            })
+            : { fileIds: [], failed: 0 };
+        const named = replyAttachments(uploaded.fileIds, made);
+        body = withAttachmentsNote(text, uploaded.failed + (files?.unsent ?? 0) + named.left);
         kept = {
-            attachments: uploaded.fileIds,
-            textWithoutFiles: withAttachmentsNote(text, files.mediaUrls.length + files.unsent),
+            attachments: named.attachments,
+            textWithoutFiles: withAttachmentsNote(text, sentFiles + made.length),
         };
     }
+    const sessionRefOf = eventId ? undefined : outboundSessionRef({ accountId: params.accountId, to: channelId, text });
+    const agentOnly = agentOnlySend({
+        accountId: params.accountId, channelId, helper: outboundFromHelper({ accountId: params.accountId, to: channelId, text }),
+    });
     const messageIds = eventId
         ? await sendOutboundReply({
             accountId: params.accountId,
             outboundId,
             eventId,
             channelId,
+            ...(agentOnly ? { agentOnly: true } : {}),
             text: body,
             ...kept,
             ...(presentation ? { presentation } : {}),
@@ -121,6 +136,8 @@ async function sendReply(params, text, files, presentation, ask) {
             accountId: params.accountId,
             postId: outboundId,
             channelId,
+            ...(sessionRefOf ? { sessionRef: sessionRefOf } : {}),
+            ...(agentOnly ? { agentOnly: true } : {}),
             text: body,
             ...kept,
             ...(presentation ? { presentation } : {}),
@@ -133,6 +150,12 @@ async function sendReply(params, text, files, presentation, ask) {
     }
     await params.onPlatformSendDispatch?.();
     return { messageId: messageIds[0], receipt: replyReceipt(messageIds, eventId) };
+}
+export function targetsMatchForReplySuppression(params) {
+    if (params.targetThreadId?.trim())
+        return false;
+    const origin = params.originTarget.trim();
+    return origin !== "" && origin === params.targetKey.trim();
 }
 export function resolveAccount(cfg, accountId) {
     const section = accountSection(cfg, accountId);
@@ -186,6 +209,10 @@ export const octopusPrimeChannel = createChatChannelPlugin({
         setupContract: octopusSetupContract,
         secrets: channelSecrets,
         gateway: octopusGateway,
+        reload: {
+            configPrefixes: [`channels.${SECTION}`, `channels.${SECTION}.accounts.*`],
+            accountScopedRestart: true,
+        },
         messaging: {
             targetResolver: {
                 looksLikeId: (raw) => CONVERSATION_ID.test(raw.trim()),
@@ -253,6 +280,7 @@ export const octopusPrimeChannel = createChatChannelPlugin({
                         receipt: replyReceipt(result.messageIds, ctx.effectiveReplyToId),
                     };
                 },
+                afterUnknownSendTerminal: (ctx) => { countGivenUpDelivery(ctx.accountId, ctx.queueId); },
             },
         },
     },
@@ -262,6 +290,7 @@ export const octopusPrimeChannel = createChatChannelPlugin({
             deliveryMode: "direct",
             normalizePayload: ({ payload }) => withoutAttachments(payload),
             sendPayloadGroupsMedia: true,
+            targetsMatchForReplySuppression,
             presentationCapabilities: PRESENTATION_CAPABILITIES,
             resolvePresentationCapabilities: ({ accountId }) => {
                 const offered = presentationOffered(accountId);

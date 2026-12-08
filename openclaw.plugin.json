@@ -33,6 +33,9 @@
       "octopus_promise_card",
       "octopus_gateway_restart",
       "octopus_apps"
+    ],
+    "conversationAccess": [
+      "read"
     ]
   },
   "cliCommands": [

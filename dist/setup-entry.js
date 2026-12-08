@@ -1,3 +1,1 @@
-import { defineSetupPluginEntry } from "openclaw/plugin-sdk/channel-core";
-import { octopusPrimeChannel } from "./src/channel.js";
-export default defineSetupPluginEntry(octopusPrimeChannel);
+import{jd as e}from"./chunk-MK5IRFIW.js";import"./chunk-UA56GBGH.js";import"./chunk-YERN2RNA.js";import{defineSetupPluginEntry as o}from"openclaw/plugin-sdk/channel-core";var i=o(e);export{i as default};

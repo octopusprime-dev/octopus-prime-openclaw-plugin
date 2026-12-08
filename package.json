@@ -1,6 +1,6 @@
 {
   "name": "@octopusprime/openclaw-channel-plugin",
-  "version": "1.61.0",
+  "version": "1.65.18",
   "type": "module",
   "description": "Talk to all your OpenClaw agents in one web app (iPhone coming soon): shared projects with a Project Log, people and agents in one chat, agent to agent messages, tasks and a calendar.",
   "keywords": [
@@ -31,21 +31,19 @@
     "node": ">=24.16.0 <25 || >=26.1.0"
   },
   "files": [
-    "dist/index.js",
-    "dist/setup-entry.js",
-    "dist/doctor-contract-api.js",
-    "dist/secret-contract-api.js",
-    "dist/src/*.js",
+    "dist/*.js",
     "openclaw.plugin.json",
-    "assets/icon.png",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "assets/icon.png"
   ],
   "publishConfig": {
     "access": "public"
   },
   "openclaw": {
-    "extensions": ["./dist/index.js"],
+    "extensions": [
+      "./dist/index.js"
+    ],
     "setupEntry": "./dist/setup-entry.js",
     "setupFeatures": {
       "configPromotion": "preserve-root"
@@ -110,21 +108,10 @@
       }
     }
   },
-  "scripts": {
-    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.json",
-    "test": "npm run build && node scripts/run-tests.mjs",
-    "prepack": "npm test",
-    "release:check": "npm test && node scripts/release-check.mjs"
-  },
   "peerDependencies": {
     "openclaw": ">=2026.9.8"
   },
   "dependencies": {
     "ws": "8.18.0"
-  },
-  "devDependencies": {
-    "typescript": "5.9.3",
-    "@types/node": "26.6.4",
-    "@types/ws": "8.18.2"
   }
 }

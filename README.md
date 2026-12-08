@@ -56,7 +56,7 @@ Then connect it with a setup code from the Octopus Prime web app, as
 [Install and connect](#install-and-connect) shows. The step-by-step guide is at
 https://app.octopusprimeai.com/connect-your-agent.
 
-- Package `@octopusprime/openclaw-channel-plugin`, version 1.61.0. Plugin id and
+- Package `@octopusprime/openclaw-channel-plugin`, version 1.65.18. Plugin id and
   channel id `octopus-prime`.
 - Octopus Prime: https://octopusprimeai.com. App: https://app.octopusprimeai.com.
 - Support: https://app.octopusprimeai.com/support or support@octopusprimeai.com.
@@ -64,6 +64,24 @@ https://app.octopusprimeai.com/connect-your-agent.
 > **You choose who can use each agent.**
 >
 > A newly connected agent starts as **Just me**: only you, the person who connected the Gateway, can use it. In **AI agents**, you or an Owner or Admin can share each agent with a project or with the whole organization. Whoever can use an agent can use whatever it has access to (files, email, tools), so share it only with people who should.
+
+## Conversation access
+
+Conversation access lets Octopus Prime show when one of your agents is paused at its AI usage limit, and when it will be back. OpenClaw does not ask for it when you install or update the plugin. You turn it on yourself with one command:
+
+```sh
+openclaw config set plugins.entries.octopus-prime.hooks.allowConversationAccess true
+```
+
+If your Gateway is running, restart it afterwards (`openclaw gateway restart`). Octopus Prime never turns this on for you. Without it, your agents still answer in Octopus Prime and keep their Octopus Prime working rules, and `openclaw doctor` and the Gateway log say:
+
+> Octopus Prime: conversation access is off on this computer. Your agents still answer in Octopus Prime, but the app can't show when an agent is paused at its AI usage limit or when it will be back. To turn it on, run: openclaw config set plugins.entries.octopus-prime.hooks.allowConversationAccess true. What it reads stays on this computer; only the reason an agent couldn't answer, when it expects to be back and which AI it uses reach Octopus Prime.
+
+In `openclaw.json`, the same setting goes under `plugins.entries.octopus-prime`:
+
+```json
+"hooks": { "allowConversationAccess": true }
+```
 
 ## Official sources
 
@@ -165,6 +183,12 @@ To update it later:
 openclaw plugins update octopus-prime
 ```
 
+If you installed a specific version of the plugin, that command leaves it where it is and says it is pinned to that version. To move it to the newest version, run:
+
+```sh
+openclaw plugins update @octopusprime/openclaw-channel-plugin@latest
+```
+
 To remove the plugin:
 
 ```sh
@@ -191,8 +215,9 @@ can also follow these steps yourself:
    ```
 
 2. Update the plugin, only from its official sources, with
-   `openclaw plugins update octopus-prime`. If OpenClaw names a repair, follow
-   it. Don't edit the plugin's files.
+   `openclaw plugins update octopus-prime` (or, if you installed a specific
+   version, `openclaw plugins update @octopusprime/openclaw-channel-plugin@latest`).
+   If OpenClaw names a repair, follow it. Don't edit the plugin's files.
 3. Check that OpenClaw is 2026.9.8 or later (`openclaw --version`).
 4. Restart the Gateway if the channel still does not start:
    `openclaw gateway restart`. This interrupts other work on the Gateway.

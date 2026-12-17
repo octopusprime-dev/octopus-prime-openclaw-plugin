@@ -9,6 +9,9 @@
   "categories": [
     "channels"
   ],
+  "skills": [
+    "skills"
+  ],
   "doctorContract": {
     "configRepair": true,
     "stateMigrations": []

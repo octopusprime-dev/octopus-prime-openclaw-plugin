@@ -1,1 +1,1 @@
-import{ld as e}from"./chunk-RK4JF47A.js";import"./chunk-UA56GBGH.js";import"./chunk-PDG3EZDA.js";import{defineSetupPluginEntry as o}from"openclaw/plugin-sdk/channel-core";var i=o(e);export{i as default};
+import{ld as e}from"./chunk-4LOPGX6W.js";import"./chunk-UA56GBGH.js";import"./chunk-S4ANUBQO.js";import{defineSetupPluginEntry as o}from"openclaw/plugin-sdk/channel-core";var i=o(e);export{i as default};

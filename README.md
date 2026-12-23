@@ -56,7 +56,7 @@ Then connect it with a setup code from the Octopus Prime web app, as
 [Install and connect](#install-and-connect) shows. The step-by-step guide is at
 https://app.octopusprimeai.com/connect-your-agent.
 
-- Package `@octopusprime/openclaw-channel-plugin`, version 1.65.30. Plugin id and
+- Package `@octopusprime/openclaw-channel-plugin`, version 1.65.34. Plugin id and
   channel id `octopus-prime`.
 - Octopus Prime: https://octopusprimeai.com. App: https://app.octopusprimeai.com.
 - Support: https://app.octopusprimeai.com/support or support@octopusprimeai.com.
